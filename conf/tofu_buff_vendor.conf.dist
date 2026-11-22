@@ -1,0 +1,55 @@
+[worldserver]
+
+###################################################################################################
+# wow-tofuworld-buff-vendor (mod-tofu-buff-vendor)
+#
+# Buffian <Twink Consumables>, creature entry 900044. Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
+#
+# Slots: TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20. Each value is "Menu label|item IDs". IDs are separated by spaces or commas and show in the vendor window in the order written. A slot with no valid items is not shown, so empty slots can stay in the file. Menu options appear in slot number order. A slot holds at most 150 items. Unknown item IDs are logged and skipped. Prices are each item's normal (stock) price.
+#
+# Convention: one slot per buff group that cannot stack (only one buff of the group can be active at a time), plus one slot for buffs that stack with everything.
+#
+# Text rules (the core's conf parser): one value per line; every double quote inside a value is removed, so do not put double quotes in a label.
+###################################################################################################
+
+#    TofuBuffVendor.Enable
+#        Description: Buffian's menus. 0 makes him show the core's default (empty) gossip.
+#        Default:     0
+
+TofuBuffVendor.Enable = 0
+
+#    TofuBuffVendor.Slot1
+#        Description: Scrolls (spell group 1087, exclusive: one scroll at a time). Rank II, required level 15: Agility 1477, Strength 2289, Intellect 2290, Stamina 1711, Spirit 1712, Protection 1478.
+
+TofuBuffVendor.Slot1 = "Scrolls|1477 2289 2290 1711 1712 1478"
+
+#    TofuBuffVendor.Slot2
+#        Description: Food (spell group 1001 Well Fed, exclusive). Rumsey Rum Black Label 21151 and the other Rumsey Rums are in this group too.
+
+TofuBuffVendor.Slot2 = "Food|"
+
+#    TofuBuffVendor.Slot3
+#        Description: Unique Buffs (buffs that stack with everything above).
+
+TofuBuffVendor.Slot3 = "Unique Buffs|"
+
+#    TofuBuffVendor.Slot4 to TofuBuffVendor.Slot20
+#        Description: Free slots, same format.
+
+TofuBuffVendor.Slot4 = ""
+TofuBuffVendor.Slot5 = ""
+TofuBuffVendor.Slot6 = ""
+TofuBuffVendor.Slot7 = ""
+TofuBuffVendor.Slot8 = ""
+TofuBuffVendor.Slot9 = ""
+TofuBuffVendor.Slot10 = ""
+TofuBuffVendor.Slot11 = ""
+TofuBuffVendor.Slot12 = ""
+TofuBuffVendor.Slot13 = ""
+TofuBuffVendor.Slot14 = ""
+TofuBuffVendor.Slot15 = ""
+TofuBuffVendor.Slot16 = ""
+TofuBuffVendor.Slot17 = ""
+TofuBuffVendor.Slot18 = ""
+TofuBuffVendor.Slot19 = ""
+TofuBuffVendor.Slot20 = ""
