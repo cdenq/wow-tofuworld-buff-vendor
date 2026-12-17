@@ -10,15 +10,17 @@ Buffian <Twink Consumables> (creature 900044, model of Slahtz) is a config-drive
 - The lists live only in the core's in-memory vendor cache (`ObjectMgr::AddVendorItem` with `persist = false`) under list keys 900045 (Slot1) to 900064 (Slot20). Nothing is written to `npc_vendor`. Purchases work through the session's current vendor list (`WorldSession::SendListInventory(guid, vendorEntry)` and `Player::BuyItemFromVendorSlot`).
 - The cache is changed only on the world thread (`WorldScript::OnUpdate`), after map threads finish. `.reload npc_vendor` clears the cache; the module rebuilds its lists within a second.
 - Prices are the stock `item_template.BuyPrice`. At most 150 items per slot (client limit). Unknown item IDs are logged and skipped.
+- PvP-only quest consumables: items 900108 to 900120 are copies of 13 stock quest-reward consumables (Goldenmist Special Brew, the three Bloodmyst Crystals, Stormstout, Slumber Sand, Bag of Marbles, Really Sticky Glue, Flash Bundle, Faintly Glowing Skull, Severed Voodoo Claw, Restoring Balm, Explosive Rocket), sold in the dist's Slot4 "Quest Buff Items" and Slot5 "Quest Utility Items". The ItemScript `item_tofu_pvp_consumable` refuses use above level 19, or outside a battleground, arena, duel (countdown or in progress), and PvP or free-for-all PvP flag; otherwise the stock spell is cast. The stock items are not changed. Their client Item.dbc rows ship in the Tofu client patch (wow-tofuworld-internal `tofu_2026_12_17_00_buffian_pvp_client_items`).
 
 ## Files
 
-- `src/tofu_buff_vendor.cpp`, `src/tofu_buff_vendor_loader.cpp`
+- `src/tofu_buff_vendor.cpp`, `src/tofu_buff_vendor_pvp_items.cpp`, `src/tofu_buff_vendor_loader.cpp`
 - `conf/tofu_buff_vendor.conf.dist`
 - `data/sql/db-world/updates/tofu_buff_vendor_2026_11_22_00_buffian.sql`: creature_template and creature_template_model 900044, npc_text 900067 (greeting). Re-runnable. No spawn: place with `.npc add 900044`.
 - `sql-revert/db-world/revert_tofu_buff_vendor_2026_11_22_00_buffian.sql`: hand revert, run only after removing the module.
+- `data/sql/db-world/updates/tofu_buff_vendor_2026_12_17_00_pvp_consumables.sql`: item_template 900108 to 900120 (PvP-only copies). Re-runnable. Hand revert `sql-revert/db-world/revert_tofu_buff_vendor_2026_12_17_00_pvp_consumables.sql`.
 
-IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creature 900044, list keys 900045 to 900064 (no table rows; never use them for `npc_vendor`), npc_text 900067.
+IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creature 900044, list keys 900045 to 900064 (no table rows; never use them for `npc_vendor`), npc_text 900067, items 900108 to 900120.
 
 ## Install
 
@@ -26,4 +28,4 @@ IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creature 900
 2. Copy `tofu_buff_vendor.conf.dist` to `configs\modules\tofu_buff_vendor.conf` and set `TofuBuffVendor.Enable = 1`.
 3. Start the worldserver (the updater applies the module SQL), then `.npc add 900044`.
 
-Startup log line: `mod-tofu-buff-vendor: enabled (1 slot(s), 6 item(s)).`
+Startup log line with the dist slots: `mod-tofu-buff-vendor: enabled (3 slot(s), 19 item(s)).`
