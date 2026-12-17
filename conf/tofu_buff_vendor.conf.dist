@@ -34,12 +34,12 @@ TofuBuffVendor.Slot2 = "Food|"
 TofuBuffVendor.Slot3 = "Unique Buffs|"
 
 #    TofuBuffVendor.Slot4
-#        Description: Quest Buff Items: level-19 copies (module SQL tofu_buff_vendor_2026_12_17_00_pvp_consumables) of stock quest-reward buffs. Usable anywhere, only at level 19 or below (ScriptName item_tofu_twink_consumable). Goldenmist Special Brew 900108, Crystal of Vitality 900109, Crystal of Insight 900110, Crystal of Ferocity 900111 (the three Crystals do not stack with each other), Stormstout 900112.
+#        Description: Quest Buff Items: Smuggled copies (module SQL tofu_buff_vendor_2026_12_17_00_pvp_consumables) of stock quest-reward buffs. Usable anywhere, only at level 19 or below (ScriptName item_tofu_twink_consumable). Goldenmist Special Brew 900108, Crystal of Vitality 900109, Crystal of Insight 900110, Crystal of Ferocity 900111 (the three Crystals do not stack with each other), Stormstout 900112.
 
 TofuBuffVendor.Slot4 = "Quest Buff Items|900108 900109 900110 900111 900112"
 
 #    TofuBuffVendor.Slot5
-#        Description: Quest Utility Items: level-19 copies, same rules as Slot4. Slumber Sand 900113, Bag of Marbles 900114, Really Sticky Glue 900115, Flash Bundle 900116, Faintly Glowing Skull 900117, Severed Voodoo Claw 900118, Restoring Balm 900119, Explosive Rocket 900120.
+#        Description: Quest Utility Items: Smuggled copies, level 19 or below, and only against other players: battlegrounds, arenas, duels (targeted items on the opponent only), or elsewhere on an enemy player or with the PvP flag on (ScriptName item_tofu_twink_pvp_consumable). Slumber Sand 900113, Bag of Marbles 900114, Really Sticky Glue 900115, Flash Bundle 900116, Faintly Glowing Skull 900117, Severed Voodoo Claw 900118, Restoring Balm 900119, Explosive Rocket 900120.
 
 TofuBuffVendor.Slot5 = "Quest Utility Items|900113 900114 900115 900116 900117 900118 900119 900120"
 
