@@ -5,9 +5,14 @@
 #
 # Buffian <Twink Consumables>, creature entry 900044. Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
 #
-# Slots: TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20. Each value is "Menu label|item IDs". IDs are separated by spaces or commas and show in the vendor window in the order written. A slot with no valid items is not shown, so empty slots can stay in the file. Menu options appear in slot number order. A slot holds at most 150 items. Unknown item IDs are logged and skipped. Prices are each item's normal (stock) price.
+# Slots: TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20. Each value is "Page|Menu label|tokens" or "Menu label|tokens". A slot with a page sits on that page: Buffian's greeting lists every page (in the order its first slot appears) and every slot without a page; a page lists its slots in slot number order, then Back. A slot with no valid items is not shown, so empty slots can stay in the file. A slot holds at most 150 items.
+# Tokens are separated by spaces or commas and show in the vendor window in the order written. A token is "item", "item:honor", or "item:honor:rank":
+#   honor 0 (or left out): the item costs its item_template BuyPrice in gold.
+#   honor N: the item costs N honor points instead, through the stock honor-only ItemExtendedCost with exactly that amount (ItemExtendedCost.dbc). Amounts with one: 100, 200, 300, 400, 500, 700, 1000, 1250, 1600, 2400, 2500, 3000, 5000, 6000, 8000, 10000, 12000, and more. An amount with none is logged and the item skipped.
+#   rank R (1 to 14): Buffian refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title. The item stays visible.
+# Unknown item IDs are logged and skipped. The Forever Journal reads these tokens for its rank ladder and tooltips (claude/todo/journal/pvp.md, V6), so keep the format.
 #
-# Convention: one slot per buff group that cannot stack (only one buff of the group can be active at a time), plus one slot for buffs that stack with everything.
+# Convention: one slot per buff group that cannot stack (only one buff of the group can be active at a time), plus one slot for buffs that stack with everything. The item table (prices, ranks, sources) is in the project doc claude/modules/mod-tofu-buff-vendor.md.
 #
 # Text rules (the core's conf parser): one value per line; every double quote inside a value is removed, so do not put double quotes in a label.
 ###################################################################################################
@@ -19,41 +24,73 @@
 TofuBuffVendor.Enable = 0
 
 #    TofuBuffVendor.Slot1
-#        Description: Scrolls (spell group 1087, exclusive: one scroll at a time). Rank II, required level 15: Agility 1477, Strength 2289, Intellect 2290, Stamina 1711, Spirit 1712, Protection 1478.
+#        Description: Scrolls (one scroll at a time, SPELL_SPECIFIC_SCROLL and spell group 1087): copies of Scroll of Agility II, Strength II, Protection II, Spirit II.
 
-TofuBuffVendor.Slot1 = "Scrolls|1477 2289 2290 1711 1712 1478"
+TofuBuffVendor.Slot1 = "Buffs|Scrolls|900154:0:3 900155:0:3 900156:0:3 900157:0:3"
 
 #    TofuBuffVendor.Slot2
-#        Description: Food (spell group 1001 Well Fed, exclusive). Rumsey Rum Black Label 21151 and the other Rumsey Rums are in this group too.
+#        Description: Battle Elixirs (spell group 1): copies of Elixir of Lesser Agility, Giant Growth, Minor Accuracy, Firepower.
 
-TofuBuffVendor.Slot2 = "Food|"
+TofuBuffVendor.Slot2 = "Buffs|Battle Elixirs|900158:0:6 900159:0:6 900160:0:6 900161:0:6"
 
 #    TofuBuffVendor.Slot3
-#        Description: Unique Buffs (buffs that stack with everything above).
+#        Description: Guardian Elixirs (spell group 2): Smuggled Goldenmist Special Brew; copies of Strong Troll's Blood Elixir, Elixir of Defense, Elixir of Wisdom, Minor Magic Resistance Potion.
 
-TofuBuffVendor.Slot3 = "Unique Buffs|"
+TofuBuffVendor.Slot3 = "Buffs|Guardian Elixirs|900108:400:10 900162:0:5 900163:0:5 900164:0:5 900165:0:5"
 
 #    TofuBuffVendor.Slot4
-#        Description: Quest Buff Items: Smuggled copies (module SQL tofu_buff_vendor_2026_12_17_00_pvp_consumables) of stock quest-reward buffs. Usable anywhere, only at level 19 or below (ScriptName item_tofu_twink_consumable). Goldenmist Special Brew 900108, Crystal of Vitality 900109, Crystal of Insight 900110, Crystal of Ferocity 900111 (the three Crystals do not stack with each other), Stormstout 900112.
+#        Description: Well Fed (spell group 1001): copies of Halaani Whiskey and Smoked Sagefish; Smuggled Stormstout, Raptor Punch, and the five Pilgrim's Bounty dishes (Slow-Roasted Turkey, Spice Bread Stuffing, Pumpkin Pie, Cranberry Chutney, Candied Sweet Potato).
 
-TofuBuffVendor.Slot4 = "Quest Buff Items|900108 900109 900110 900111 900112"
+TofuBuffVendor.Slot4 = "Buffs|Well Fed|900166:0:2 900167:0:2 900112:200:9 900190:200:9 900220:1600:12 900221:1600:12 900222:1000:11 900223:1600:12 900224:1600:12"
 
 #    TofuBuffVendor.Slot5
-#        Description: Quest Utility Items: Smuggled copies, level 19 or below, and only against other players: battlegrounds, arenas, duels (targeted items on the opponent only), or elsewhere on an enemy player or with the PvP flag on (ScriptName item_tofu_twink_pvp_consumable). Slumber Sand 900113, Bag of Marbles 900114, Really Sticky Glue 900115, Flash Bundle 900116, Faintly Glowing Skull 900117, Severed Voodoo Claw 900118, Restoring Balm 900119, Explosive Rocket 900120.
+#        Description: Perfumes (spell group 1114): Smuggled Enchantress, VICTORY, and Forever perfumes.
 
-TofuBuffVendor.Slot5 = "Quest Utility Items|900113 900114 900115 900116 900117 900118 900119 900120"
+TofuBuffVendor.Slot5 = "Buffs|Perfumes|900191:1600:12 900192:1600:12 900193:400:10"
 
-#    TofuBuffVendor.Slot6 to TofuBuffVendor.Slot20
+#    TofuBuffVendor.Slot6
+#        Description: Lovely Cards (item cooldown category 27): Smuggled Lovely Ironforge (Stamina), Darnassus (Agility), Stormwind (Intellect), and Exodar (Spirit) cards, +10 each.
+
+TofuBuffVendor.Slot6 = "Buffs|Lovely Cards|900194:1000:11 900195:400:10 900196:200:9 900197:200:9"
+
+#    TofuBuffVendor.Slot7
+#        Description: Weapon Enhancements: copies of Heavy Sharpening Stone, Heavy Weightstone, Minor Wizard Oil.
+
+TofuBuffVendor.Slot7 = "Buffs|Weapon Enhancements|900168:0:6 900169:0:6 900170:0:6"
+
+#    TofuBuffVendor.Slot8
+#        Description: Class Buffs: Pocket Raid Party, Pocket Amplify Magic, Pocket Dampen Magic, Pocket Fear Ward.
+
+TofuBuffVendor.Slot8 = "Buffs|Class Buffs|900226:0:13 900227:0:8 900228:0:8 900229:0:10"
+
+#    TofuBuffVendor.Slot9
+#        Description: Stacking Buffs (stack with everything above): Smuggled Crystals of Vitality, Insight, Ferocity; Midsummer Toasted Smorc, Sausage, Fire-toasted Bun, Elderberry Pie; Toasting Goblet; Mistletoe; Lesser, regular, and Greater Mark of the Dawn; Hallow's End candies (Pyroblast Cinnamon Ball, G.N.E.R.D.S., Soothing Spearmint Candy, Chewy Fel Taffy); Oil of Olaf; Bogling Root; Bloodthistle; Iron Boot Flask.
+
+TofuBuffVendor.Slot9 = "Buffs|Stacking Buffs|900109:400:10 900110:200:9 900111:200:9 900198:1600:12 900199:1000:11 900200:400:10 900201:400:10 900202:1600:12 900203:200:9 900204:200:9 900205:400:10 900206:1000:11 900207:400:10 900208:200:9 900209:200:9 900210:200:9 900211:200:9 900212:200:9 900213:400:10 900214:2500:13"
+
+#    TofuBuffVendor.Slot10
+#        Description: Potions (cooldown category 4): copies of Healing, Lesser Mana, Minor Rejuvenation, Rage, Swiftness, Shadow Protection, Holy Protection Potion.
+
+TofuBuffVendor.Slot10 = "Consumables|Potions|900171:0:4 900172:0:4 900173:0:4 900174:0:4 900175:0:4 900176:0:4 900177:0:4"
+
+#    TofuBuffVendor.Slot11
+#        Description: Runes (cooldown category 1153): copies of Demonic Rune, Thistle Tea, Heavy Stone Statue, Chipped Power Core; Smuggled Fishliver Oil and Battle Standard.
+
+TofuBuffVendor.Slot11 = "Consumables|Runes|900178:0:7 900179:0:7 900180:0:7 900181:0:7 900215:1600:12 900216:2500:13"
+
+#    TofuBuffVendor.Slot12
+#        Description: Engineering Consumables (cooldown category 24): copies of Big Bronze Bomb, Heavy Dynamite, Explosive Sheep (they keep the stock Engineering skill requirement).
+
+TofuBuffVendor.Slot12 = "Consumables|Engineering Consumables|900182:0:7 900183:0:7 900184:0:7"
+
+#    TofuBuffVendor.Slot13
+#        Description: World Goods: copies of Magic Dust, Glowing Cat Figurine, Potion of Curing, Mageweave Bandage, Flame Deflector; Smuggled Bag of Marbles, Really Sticky Glue, Faintly Glowing Skull, Severed Voodoo Claw, Tricky Treat, Glowing Wax Stick, Cinder Bracers.
+
+TofuBuffVendor.Slot13 = "Consumables|World Goods|900185:0:7 900186:0:7 900187:0:4 900188:0:3 900189:0:5 900114:1000:11 900115:1600:12 900117:1600:12 900118:400:10 900217:200:9 900218:1000:11 900219:2500:13"
+
+#    TofuBuffVendor.Slot14 to TofuBuffVendor.Slot20
 #        Description: Free slots, same format.
 
-TofuBuffVendor.Slot6 = ""
-TofuBuffVendor.Slot7 = ""
-TofuBuffVendor.Slot8 = ""
-TofuBuffVendor.Slot9 = ""
-TofuBuffVendor.Slot10 = ""
-TofuBuffVendor.Slot11 = ""
-TofuBuffVendor.Slot12 = ""
-TofuBuffVendor.Slot13 = ""
 TofuBuffVendor.Slot14 = ""
 TofuBuffVendor.Slot15 = ""
 TofuBuffVendor.Slot16 = ""

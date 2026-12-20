@@ -2,30 +2,31 @@
 
 Tofu Worldview module, deployed as `mod-tofu-buff-vendor` (loader `Addmod_tofu_buff_vendorScripts`). Built for the mod-playerbots fork of AzerothCore (branch Playerbot); it has no mod-playerbots dependency.
 
-Buffian <Twink Consumables> (creature 900044, model of Slahtz) is a config-driven multivendor. Each conf slot becomes one gossip option, and each option opens its own item list in Buffian's vendor window. Slots are meant to follow buff groups that cannot stack, so a player buys one item per slot.
+Buffian <Twink Consumables> (creature 900044, model of Slahtz) is a config-driven multivendor for the level-19 battleground bracket. His greeting offers two pages, Buffs and Consumables; each lists vendor lists, one per family of buffs that cannot stack. Prices are gold or honor, and every item can need a vanilla PvP rank title.
 
 ## How it works
 
-- `TofuBuffVendor.Slot1` to `TofuBuffVendor.Slot20` in `tofu_buff_vendor.conf` each hold `Menu label|item IDs`. A slot with no valid items is hidden. Edit the conf and run `.reload config`; the lists change within a second, with no rebuild, restart, or Cache deletion.
-- The lists live only in the core's in-memory vendor cache (`ObjectMgr::AddVendorItem` with `persist = false`) under list keys 900045 (Slot1) to 900064 (Slot20). Nothing is written to `npc_vendor`. Purchases work through the session's current vendor list (`WorldSession::SendListInventory(guid, vendorEntry)` and `Player::BuyItemFromVendorSlot`).
+- `TofuBuffVendor.Slot1` to `TofuBuffVendor.Slot20` in `tofu_buff_vendor.conf` each hold `Page|Menu label|tokens` (the list sits on that page) or `Menu label|tokens` (on the greeting). A token is `item`, `item:honor`, or `item:honor:rank`: honor 0 sells for the item's gold `BuyPrice`; honor N sells for N honor through the stock honor-only `ItemExtendedCost` with that exact amount; rank R refuses the purchase unless the buyer knows rank title R (CharTitles R Alliance, R + 14 Horde) or a higher one. Edit the conf and run `.reload config`; the lists change within a second, with no rebuild, restart, or Cache deletion.
+- The lists live only in the core's in-memory vendor cache (`ObjectMgr::AddVendorItem` with `persist = false`) under list keys 900045 (Slot1) to 900064 (Slot20). Nothing is written to `npc_vendor`. Purchases work through the session's current vendor list (`WorldSession::SendListInventory(guid, vendorEntry)` and `Player::BuyItemFromVendorSlot`); the rank gate is the PlayerScript hook `OnPlayerBeforeBuyItemFromVendor`, which cancels a refused purchase (buy error "rank required" and a chat line naming the title).
 - The cache is changed only on the world thread (`WorldScript::OnUpdate`), after map threads finish. `.reload npc_vendor` clears the cache; the module rebuilds its lists within a second.
-- Prices are the stock `item_template.BuyPrice`. At most 150 items per slot (client limit). Unknown item IDs are logged and skipped.
-- Smuggled quest consumables: items 900108 to 900120 are copies of 13 stock quest-reward consumables named "Smuggled <stock name>" (Goldenmist Special Brew, the three Bloodmyst Crystals, Stormstout, Slumber Sand, Bag of Marbles, Really Sticky Glue, Flash Bundle, Faintly Glowing Skull, Severed Voodoo Claw, Restoring Balm, Explosive Rocket), sold in the dist's Slot4 "Quest Buff Items" and Slot5 "Quest Utility Items". Buff items 900108 to 900112 (`item_tofu_twink_consumable`) are usable anywhere at level 19 or below. Utility items 900113 to 900120 (`item_tofu_twink_pvp_consumable`) also work only against other players: anything in a battleground or arena; in a duel, targeted items only on the opponent; elsewhere, targeted items only on an enemy player and untargeted ones only with the PvP flag on. Playerbots count as players. The stock items are not changed. Their client Item.dbc rows ship in the Tofu client patch (wow-tofuworld-internal `tofu_2026_12_17_00_buffian_pvp_client_items`).
+- At most 150 items per slot (client limit). Unknown item IDs, bad tokens, and honor amounts with no honor-only ExtendedCost are logged and skipped.
+- Item scripts: `item_tofu_twink_consumable` makes an item usable only at level 19 or below. `item_tofu_twink_pvp_consumable` adds: anything in a battleground or arena; in a duel, targeted items (use spell needs a unit target) only on the opponent; elsewhere, targeted items only on an enemy player and untargeted ones only with the PvP flag on. Playerbots count as players. Refused uses keep the item and its cooldown.
+- Spell script `spell_tofu_cinder_elemental_level_20` (on the Tofu copy of Summon Cinder Elemental that Smuggled Cinder Bracers cast): sets the summoned Cinder Elemental 17003 to level 20 with level-20 stats and weapon damage.
+- The items and their spell copies are not in this repo: wow-tofuworld-internal `tools/buffian-items/generate.py` builds them into `sql/db_world/tofu_2026_12_20_04_buffian_items.sql` (copies of stock consumables, Smuggled copies of limited items, and Pocket class-buff items), and the client patch carries their Item.dbc and Spell.dbc rows.
 
 ## Files
 
-- `src/tofu_buff_vendor.cpp`, `src/tofu_buff_vendor_twink_items.cpp`, `src/tofu_buff_vendor_loader.cpp`
-- `conf/tofu_buff_vendor.conf.dist`
+- `src/tofu_buff_vendor.cpp` (conf, menus, vendor lists, rank gate), `src/tofu_buff_vendor_twink_items.cpp` (item scripts, Cinder Elemental script), `src/tofu_buff_vendor_loader.cpp`
+- `conf/tofu_buff_vendor.conf.dist`: the full Buffian layout (13 lists).
 - `data/sql/db-world/updates/tofu_buff_vendor_2026_11_22_00_buffian.sql`: creature_template and creature_template_model 900044, npc_text 900067 (greeting). Re-runnable. No spawn: place with `.npc add 900044`.
 - `sql-revert/db-world/revert_tofu_buff_vendor_2026_11_22_00_buffian.sql`: hand revert, run only after removing the module.
-- `data/sql/db-world/updates/tofu_buff_vendor_2026_12_17_00_pvp_consumables.sql`: item_template 900108 to 900120 (Smuggled copies; the file name is from when they were all PvP-only). Re-runnable. Hand revert `sql-revert/db-world/revert_tofu_buff_vendor_2026_12_17_00_pvp_consumables.sql`.
 
-IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creature 900044, list keys 900045 to 900064 (no table rows; never use them for `npc_vendor`), npc_text 900067, items 900108 to 900120.
+IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creature 900044, list keys 900045 to 900064 (no table rows; never use them for `npc_vendor`), npc_text 900067. The items and spells are registered to the internal file.
 
 ## Install
 
 1. Clone into `C:\azerothcore\modules\mod-tofu-buff-vendor` (on Tofu, via the `WoW Projects\modules` deploy set), re-run CMake, and build RelWithDebInfo.
 2. Copy `tofu_buff_vendor.conf.dist` to `configs\modules\tofu_buff_vendor.conf` and set `TofuBuffVendor.Enable = 1`.
-3. Start the worldserver (the updater applies the module SQL), then `.npc add 900044`.
+3. Apply the internal repo's Buffian item SQL and the client patch, start the worldserver (the updater applies the module SQL), then `.npc add 900044`.
 
-Startup log line with the dist slots: `mod-tofu-buff-vendor: enabled (3 slot(s), 19 item(s)).`
+Startup log line with the dist slots: `mod-tofu-buff-vendor: enabled (13 slot(s), 84 item(s)).`

@@ -2,15 +2,18 @@
  * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor)
  *
  * Buffian <Twink Consumables>, creature entry 900044, ScriptName npc_tofu_buff_vendor.
- * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20 each hold "Menu label|item item item ...". Every slot that has at least one valid item becomes one gossip option, in slot number order; clicking it opens that slot's item list in Buffian's own vendor window.
- * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot).
- * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates are also loaded by then, which the startup config load is not.
+ * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20 each hold one vendor list: "Page|Menu label|tokens" (the list sits on a second gossip page named Page) or "Menu label|tokens" (the list sits on the greeting page).
+ * The greeting shows every page (in the order its first slot appears) and every page-less slot; a page shows its slots in slot number order and a Back option. Clicking a slot opens its item list in Buffian's own vendor window.
+ * A token is "item", "item:honor", or "item:honor:rank". honor 0 (or none) sells the item for its item_template BuyPrice in gold; honor N sells it for N honor points through the stock honor-only ItemExtendedCost with exactly that amount (looked up in ItemExtendedCost.dbc; an amount with no such entry is logged and the item skipped). rank R (1 to 14) refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept.
+ * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
+ * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
  * .reload npc_vendor clears the whole vendor cache (ObjectMgr::LoadVendors); OnUpdate notices the missing lists within a second and builds them again.
- * Prices are the stock item_template BuyPrice (npc_vendor has no price column); faction 35 gives no reputation discount.
+ * Faction 35 gives no reputation discount.
  */
 
 #include "Chat.h"
 #include "Config.h"
+#include "DBCStores.h"
 #include "Creature.h"
 #include "CreatureScript.h"
 #include "GossipDef.h"
@@ -19,10 +22,12 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
+#include "PlayerScript.h"
 #include "WorldScript.h"
 #include "WorldSession.h"
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -38,13 +43,25 @@ namespace TofuBuffVendor
     constexpr uint32 MAX_ITEMS_PER_SLOT = 150;         // MAX_VENDOR_ITEMS in Creature.h: the client's SMSG_LIST_INVENTORY limit
     constexpr uint32 CHECK_INTERVAL_MS = 1000;
     constexpr char const* KEY_PREFIX = "TofuBuffVendor.Slot";
+    constexpr uint32 MAX_RANK = 14;                    // vanilla PvP ranks: CharTitles 1 to 14 (Alliance), 15 to 28 (Horde)
+    constexpr uint32 ACTION_BACK = 0;                  // gossip action: back to the greeting
+    constexpr uint32 ACTION_PAGE_FIRST = 1000;         // gossip action: open page N (ACTION_PAGE_FIRST + N); slot actions are the slot numbers 1 to 20
+
+    // One conf token: an item and its price and rank gate.
+    struct RawItem
+    {
+        uint32 item = 0;
+        uint32 honor = 0;                              // 0: gold (BuyPrice)
+        uint32 rank = 0;                               // 0: no rank gate
+    };
 
     // One slot as written in the conf, before item validation.
     struct RawSlot
     {
         uint32 number = 0;                             // 1 to 20
+        std::string page;                              // empty: on the greeting page
         std::string label;
-        std::vector<uint32> items;
+        std::vector<RawItem> items;
     };
 
     // One slot as shown in the menu, after validation.
@@ -52,6 +69,7 @@ namespace TofuBuffVendor
     {
         uint32 number = 0;
         uint32 listKey = 0;
+        std::string page;
         std::string label;
         uint32 itemCount = 0;
     };
@@ -61,6 +79,8 @@ namespace TofuBuffVendor
         uint32 generation = 0;
         bool enable = false;
         std::vector<Slot> slots;                       // only slots with at least one valid item
+        std::vector<std::string> pages;                // pages with at least one slot, in the order their first slot appears
+        std::map<std::pair<uint32, uint32>, uint32> ranks;   // (list key, item) -> rank needed (only gated items)
     };
 
     std::mutex sLock;
@@ -87,13 +107,51 @@ namespace TofuBuffVendor
         return s.substr(first, last - first + 1);
     }
 
-    // "Label|1477 2289, 2290" -> label and item IDs. Spaces and commas both separate IDs.
+    bool AllDigits(std::string const& t)
+    {
+        return !t.empty() && t.size() <= 9 && std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; });
+    }
+
+    // "item", "item:honor", or "item:honor:rank".
+    bool ParseToken(uint32 number, std::string const& token, RawItem& out)
+    {
+        std::vector<std::string> parts;
+        std::size_t start = 0;
+        while (true)
+        {
+            std::size_t colon = token.find(':', start);
+            parts.push_back(token.substr(start, colon == std::string::npos ? std::string::npos : colon - start));
+            if (colon == std::string::npos)
+                break;
+            start = colon + 1;
+        }
+
+        if (parts.size() > 3 || !std::all_of(parts.begin(), parts.end(), AllDigits))
+        {
+            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{}: '{}' is not item, item:honor, or item:honor:rank; skipped.", KEY_PREFIX, number, token);
+            return false;
+        }
+
+        out.item = uint32(std::stoul(parts[0]));
+        out.honor = parts.size() > 1 ? uint32(std::stoul(parts[1])) : 0;
+        out.rank = parts.size() > 2 ? uint32(std::stoul(parts[2])) : 0;
+
+        if (out.rank > MAX_RANK)
+        {
+            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{}: '{}' asks for rank {}; ranks go from 1 to {}. Skipped.", KEY_PREFIX, number, token, out.rank, MAX_RANK);
+            return false;
+        }
+
+        return true;
+    }
+
+    // "Page|Label|1477:0:3 900108:200:9" or "Label|1477 2289". Spaces and commas both separate tokens.
     RawSlot ParseSlot(uint32 number, std::string const& value)
     {
         RawSlot slot;
         slot.number = number;
 
-        std::size_t bar = value.find('|');
+        std::size_t bar = value.rfind('|');
         if (bar == std::string::npos)
         {
             if (!Trim(value).empty())
@@ -101,7 +159,16 @@ namespace TofuBuffVendor
             return slot;
         }
 
-        slot.label = Trim(value.substr(0, bar));
+        std::string head = value.substr(0, bar);
+        std::size_t first = head.find('|');
+        if (first == std::string::npos)
+            slot.label = Trim(head);
+        else
+        {
+            slot.page = Trim(head.substr(0, first));
+            slot.label = Trim(head.substr(first + 1));
+        }
+
         std::string list = value.substr(bar + 1);
         std::replace(list.begin(), list.end(), ',', ' ');
 
@@ -109,13 +176,9 @@ namespace TofuBuffVendor
         std::string token;
         while (in >> token)
         {
-            bool digits = !token.empty() && std::all_of(token.begin(), token.end(), [](char c) { return c >= '0' && c <= '9'; });
-            if (!digits || token.size() > 9)
-            {
-                LOG_ERROR("module", "mod-tofu-buff-vendor: {}{}: '{}' is not an item ID; skipped.", KEY_PREFIX, number, token);
-                continue;
-            }
-            slot.items.push_back(uint32(std::stoul(token)));
+            RawItem item;
+            if (ParseToken(number, token, item))
+                slot.items.push_back(item);
         }
 
         if (slot.label.empty() && !slot.items.empty())
@@ -125,6 +188,27 @@ namespace TofuBuffVendor
         }
 
         return slot;
+    }
+
+    // The stock ItemExtendedCost entry that costs exactly this many honor points and nothing else, or 0.
+    uint32 FindHonorCost(uint32 honor)
+    {
+        for (uint32 i = 0; i < sItemExtendedCostStore.GetNumRows(); ++i)
+        {
+            ItemExtendedCostEntry const* cost = sItemExtendedCostStore.LookupEntry(i);
+            if (!cost || cost->reqhonorpoints != honor || cost->reqarenapoints || cost->reqarenaslot || cost->reqpersonalarenarating)
+                continue;
+
+            bool items = false;
+            for (uint32 k = 0; k < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++k)
+                if (cost->reqitem[k] || cost->reqitemcount[k])
+                    items = true;
+
+            if (!items)
+                return cost->ID;
+        }
+
+        return 0;
     }
 
     void ReadConf()
@@ -178,8 +262,9 @@ namespace TofuBuffVendor
             std::set<uint32> seen;
             uint32 count = 0;
 
-            for (uint32 id : rs.items)
+            for (RawItem const& ri : rs.items)
             {
+                uint32 id = ri.item;
                 if (!sObjectMgr->GetItemTemplate(id))
                 {
                     if (!rebuild)
@@ -197,7 +282,21 @@ namespace TofuBuffVendor
                     break;
                 }
 
-                sObjectMgr->AddVendorItem(key, id, 0, 0, 0, false);
+                uint32 extendedCost = 0;
+                if (ri.honor)
+                {
+                    extendedCost = FindHonorCost(ri.honor);
+                    if (!extendedCost)
+                    {
+                        if (!rebuild)
+                            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} ({}): item {}: no honor-only ItemExtendedCost costs exactly {} honor; skipped.", KEY_PREFIX, rs.number, rs.label, id, ri.honor);
+                        continue;
+                    }
+                }
+
+                sObjectMgr->AddVendorItem(key, id, 0, 0, extendedCost, false);
+                if (ri.rank)
+                    state->ranks[{ key, id }] = ri.rank;
                 ++count;
             }
 
@@ -206,10 +305,13 @@ namespace TofuBuffVendor
                 Slot slot;
                 slot.number = rs.number;
                 slot.listKey = key;
+                slot.page = rs.page;
                 slot.label = rs.label;
                 slot.itemCount = count;
                 state->slots.push_back(slot);
                 total += count;
+                if (!slot.page.empty() && std::find(state->pages.begin(), state->pages.end(), slot.page) == state->pages.end())
+                    state->pages.push_back(slot.page);
             }
         }
 
@@ -274,12 +376,76 @@ namespace TofuBuffVendor
         }
     }
 
+    // The greeting: every page, then every page-less slot, in conf order.
     void SendMainMenu(Player* player, Creature* creature, State const& state)
     {
         ClearGossipMenuFor(player);
+        for (uint32 i = 0; i < state.pages.size(); ++i)
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, state.pages[i], state.generation, ACTION_PAGE_FIRST + i);
         for (Slot const& slot : state.slots)
-            AddGossipItemFor(player, GOSSIP_ICON_VENDOR, slot.label, state.generation, slot.number);
+            if (slot.page.empty())
+                AddGossipItemFor(player, GOSSIP_ICON_VENDOR, slot.label, state.generation, slot.number);
         SendGossipMenuFor(player, GREETING_TEXT_ID, creature->GetGUID());
+    }
+
+    void SendPage(Player* player, Creature* creature, State const& state, uint32 index)
+    {
+        ClearGossipMenuFor(player);
+        for (Slot const& slot : state.slots)
+            if (slot.page == state.pages[index])
+                AddGossipItemFor(player, GOSSIP_ICON_VENDOR, slot.label, state.generation, slot.number);
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", state.generation, ACTION_BACK);
+        SendGossipMenuFor(player, GREETING_TEXT_ID, creature->GetGUID());
+    }
+
+    // Rank title R for the buyer's team; any higher rank title of either faction also passes.
+    bool HasRank(Player* player, uint32 rank)
+    {
+        for (uint32 r = rank; r <= MAX_RANK; ++r)
+            for (uint32 id : { r, r + MAX_RANK })
+                if (CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(id))
+                    if (player->HasTitle(title))
+                        return true;
+        return false;
+    }
+
+    std::string RankTitleName(Player* player, uint32 rank)
+    {
+        uint32 id = player->GetTeamId() == TEAM_HORDE ? rank + MAX_RANK : rank;
+        CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(id);
+        if (!title)
+            return "rank " + std::to_string(rank);
+        LocaleConstant locale = player->GetSession()->GetSessionDbcLocale();
+        char const* name = player->getGender() == GENDER_FEMALE ? title->nameFemale[locale] : title->nameMale[locale];
+        if (!name || !*name)
+            name = title->nameMale[LOCALE_enUS];
+        std::string text(name ? name : "");
+        // CharTitles names hold a "%s" for the character name ("Private %s").
+        std::size_t pos = text.find("%s");
+        if (pos != std::string::npos)
+            text.erase(pos, 2);
+        return Trim(text) + " (rank " + std::to_string(rank) + ")";
+    }
+
+    // Called from the PlayerScript hook; item = 0 cancels the purchase.
+    void CheckPurchase(Player* player, ObjectGuid vendorGuid, uint32& item)
+    {
+        uint32 key = player->GetSession()->GetCurrentVendor();
+        if (key < LIST_KEY_FIRST || key >= LIST_KEY_FIRST + MAX_SLOTS)
+            return;
+
+        auto state = GetLive();
+        if (!state)
+            return;
+
+        auto it = state->ranks.find({ key, item });
+        if (it == state->ranks.end() || HasRank(player, it->second))
+            return;
+
+        Creature* vendor = player->GetMap()->GetCreature(vendorGuid);
+        player->SendBuyError(BUY_ERR_RANK_REQUIRE, vendor, item, 0);
+        ChatHandler(player->GetSession()).PSendSysMessage("Buffian sells this only to holders of the {} title or a higher rank.", RankTitleName(player, it->second));
+        item = 0;
     }
 }
 
@@ -311,9 +477,18 @@ public:
         }
 
         // A menu opened before a .reload config carries the old generation; show the current menu instead.
-        if (sender != state->generation)
+        if (sender != state->generation || action == ACTION_BACK)
         {
             SendMainMenu(player, creature, *state);
+            return true;
+        }
+
+        if (action >= ACTION_PAGE_FIRST)
+        {
+            if (action - ACTION_PAGE_FIRST < state->pages.size())
+                SendPage(player, creature, *state, action - ACTION_PAGE_FIRST);
+            else
+                SendMainMenu(player, creature, *state);
             return true;
         }
 
@@ -354,8 +529,20 @@ public:
     }
 };
 
+class TofuBuffVendor_Player : public PlayerScript
+{
+public:
+    TofuBuffVendor_Player() : PlayerScript("TofuBuffVendor_Player", { PLAYERHOOK_ON_BEFORE_BUY_ITEM_FROM_VENDOR }) { }
+
+    void OnPlayerBeforeBuyItemFromVendor(Player* player, ObjectGuid vendorguid, uint32 /*vendorslot*/, uint32& item, uint8 /*count*/, uint8 /*bag*/, uint8 /*slot*/) override
+    {
+        TofuBuffVendor::CheckPurchase(player, vendorguid, item);
+    }
+};
+
 void AddSC_tofu_buff_vendor()
 {
     new TofuBuffVendor_World();
+    new TofuBuffVendor_Player();
     new npc_tofu_buff_vendor();
 }
