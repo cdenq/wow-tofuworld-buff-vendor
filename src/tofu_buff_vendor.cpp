@@ -8,6 +8,7 @@
  * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
  * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
  * .reload npc_vendor clears the whole vendor cache (ObjectMgr::LoadVendors); OnUpdate notices the missing lists within a second and builds them again.
+ * TofuBuffVendor.RankText1 to RankText14 hold what each vanilla rank unlocks; with the (item, rank) pairs they are exposed to other modules through TofuBuffVendorRanks.h (the Forever Journal's PvP tab).
  * Faction 35 gives no reputation discount.
  */
 
@@ -22,6 +23,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
+#include "TofuBuffVendorRanks.h"
 #include "PlayerScript.h"
 #include "WorldScript.h"
 #include "WorldSession.h"
@@ -81,12 +83,15 @@ namespace TofuBuffVendor
         std::vector<Slot> slots;                       // only slots with at least one valid item
         std::vector<std::string> pages;                // pages with at least one slot, in the order their first slot appears
         std::map<std::pair<uint32, uint32>, uint32> ranks;   // (list key, item) -> rank needed (only gated items)
+        std::vector<std::string> rankText;             // index 1 to 14: TofuBuffVendor.RankText<N>
     };
 
     std::mutex sLock;
     std::shared_ptr<State const> sLive;                // read by the gossip handlers (map threads)
     bool sPendingEnable = false;                       // written by OnAfterConfigLoad, read by OnUpdate
     std::vector<RawSlot> sPending;
+    std::vector<std::string> sPendingRankText;
+    std::vector<std::string> sAppliedRankText;
     bool sDirty = false;
     std::vector<RawSlot> sApplied;                     // the raw slots of the last apply, kept for rebuilding after .reload npc_vendor
     uint32 sGeneration = 0;
@@ -224,9 +229,14 @@ namespace TofuBuffVendor
 
         bool enable = sConfigMgr->GetOption<bool>("TofuBuffVendor.Enable", false);
 
+        std::vector<std::string> rankText(MAX_RANK + 1);
+        for (uint32 r = 1; r <= MAX_RANK; ++r)
+            rankText[r] = Trim(sConfigMgr->GetOption<std::string>("TofuBuffVendor.RankText" + std::to_string(r), "", false));
+
         std::lock_guard<std::mutex> guard(sLock);
         sPendingEnable = enable;
         sPending = std::move(slots);
+        sPendingRankText = std::move(rankText);
         sDirty = true;
     }
 
@@ -247,13 +257,14 @@ namespace TofuBuffVendor
     }
 
     // World thread only (OnUpdate).
-    void Apply(bool enable, std::vector<RawSlot> const& raw, bool rebuild)
+    void Apply(bool enable, std::vector<RawSlot> const& raw, std::vector<std::string> const& rankText, bool rebuild)
     {
         for (uint32 n = 1; n <= MAX_SLOTS; ++n)
             ClearListKey(LIST_KEY_FIRST + n - 1);
 
         auto state = std::make_shared<State>();
         state->enable = enable;
+        state->rankText = rankText;
         uint32 total = 0;
 
         for (RawSlot const& rs : raw)
@@ -319,6 +330,7 @@ namespace TofuBuffVendor
         state->generation = ++sGeneration;
         sLive = state;
         sApplied = raw;
+        sAppliedRankText = rankText;
 
         if (rebuild)
             LOG_INFO("module", "mod-tofu-buff-vendor: vendor lists rebuilt after an npc_vendor reload ({} slot(s), {} item(s)).", uint32(state->slots.size()), total);
@@ -336,6 +348,7 @@ namespace TofuBuffVendor
         bool dirty;
         bool enable = false;
         std::vector<RawSlot> raw;
+        std::vector<std::string> rankText;
         std::shared_ptr<State const> live;
         {
             std::lock_guard<std::mutex> guard(sLock);
@@ -344,6 +357,7 @@ namespace TofuBuffVendor
             {
                 enable = sPendingEnable;
                 raw = sPending;
+                rankText = sPendingRankText;
                 sDirty = false;
             }
             else
@@ -353,13 +367,14 @@ namespace TofuBuffVendor
                 {
                     enable = live->enable;
                     raw = sApplied;
+                    rankText = sAppliedRankText;
                 }
             }
         }
 
         if (dirty)
         {
-            Apply(enable, raw, false);
+            Apply(enable, raw, rankText, false);
             return;
         }
 
@@ -370,7 +385,7 @@ namespace TofuBuffVendor
         {
             if (!sObjectMgr->GetNpcVendorItemList(slot.listKey))
             {
-                Apply(enable, raw, true);
+                Apply(enable, raw, rankText, true);
                 return;
             }
         }
@@ -447,6 +462,34 @@ namespace TofuBuffVendor
         ChatHandler(player->GetSession()).PSendSysMessage("Buffian sells this only to holders of the {} title or a higher rank.", RankTitleName(player, it->second));
         item = 0;
     }
+}
+
+std::string TofuBuffVendor::RankUnlockText(uint8 rank)
+{
+    auto state = GetLive();
+    if (!state || !state->enable || rank < 1 || rank > MAX_RANK || state->rankText.size() <= rank)
+        return "";
+    return state->rankText[rank];
+}
+
+std::vector<std::pair<uint32, uint8>> TofuBuffVendor::ItemRanks()
+{
+    std::vector<std::pair<uint32, uint8>> out;
+    auto state = GetLive();
+    if (!state || !state->enable)
+        return out;
+
+    std::map<uint32, uint32> lowest;
+    for (auto const& [key, rank] : state->ranks)
+    {
+        auto it = lowest.find(key.second);
+        if (it == lowest.end() || rank < it->second)
+            lowest[key.second] = rank;
+    }
+
+    for (auto const& [item, rank] : lowest)
+        out.emplace_back(item, uint8(rank));
+    return out;
 }
 
 class npc_tofu_buff_vendor : public CreatureScript

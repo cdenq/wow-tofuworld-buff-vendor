@@ -23,10 +23,28 @@
 
 TofuBuffVendor.Enable = 0
 
+#    TofuBuffVendor.RankText1 to TofuBuffVendor.RankText14
+#        Description: What each vanilla PvP rank unlocks at Buffian, in a few words, shown by the Forever Journal's rank ladder (read through TofuBuffVendorRanks.h). Keep it in step with the rank tokens of the slots below. Empty: nothing (RankText14 stays empty until Smuggled Charged Crystal Focus, tier 7, is sold).
+
+TofuBuffVendor.RankText1 = ""
+TofuBuffVendor.RankText2 = "Weapon enhancements, Pocket Amplify Magic, and Pocket Dampen Magic"
+TofuBuffVendor.RankText3 = "Bandages and Engineering consumables"
+TofuBuffVendor.RankText4 = "Scrolls and runes"
+TofuBuffVendor.RankText5 = "Well Fed food and drink"
+TofuBuffVendor.RankText6 = "Potions, Guardian Elixirs, and Battle Elixirs"
+TofuBuffVendor.RankText7 = "Pocket Raid Party"
+TofuBuffVendor.RankText8 = "World goods and Pocket Fear Ward"
+TofuBuffVendor.RankText9 = "Smuggled tier 1"
+TofuBuffVendor.RankText10 = "Smuggled tier 2"
+TofuBuffVendor.RankText11 = "Smuggled tier 3"
+TofuBuffVendor.RankText12 = "Smuggled tier 4"
+TofuBuffVendor.RankText13 = "Smuggled tier 5"
+TofuBuffVendor.RankText14 = ""
+
 #    TofuBuffVendor.Slot1
 #        Description: Scrolls (one scroll at a time, SPELL_SPECIFIC_SCROLL and spell group 1087): copies of Scroll of Agility II, Strength II, Protection II, Spirit II.
 
-TofuBuffVendor.Slot1 = "Buffs|Scrolls|900154:0:3 900155:0:3 900156:0:3 900157:0:3"
+TofuBuffVendor.Slot1 = "Buffs|Scrolls|900154:0:4 900155:0:4 900156:0:4 900157:0:4"
 
 #    TofuBuffVendor.Slot2
 #        Description: Battle Elixirs (spell group 1): copies of Elixir of Lesser Agility, Giant Growth, Minor Accuracy, Firepower.
@@ -36,12 +54,12 @@ TofuBuffVendor.Slot2 = "Buffs|Battle Elixirs|900158:0:6 900159:0:6 900160:0:6 90
 #    TofuBuffVendor.Slot3
 #        Description: Guardian Elixirs (spell group 2): Smuggled Goldenmist Special Brew; copies of Strong Troll's Blood Elixir, Elixir of Defense, Elixir of Wisdom, Minor Magic Resistance Potion.
 
-TofuBuffVendor.Slot3 = "Buffs|Guardian Elixirs|900108:400:10 900162:0:5 900163:0:5 900164:0:5 900165:0:5"
+TofuBuffVendor.Slot3 = "Buffs|Guardian Elixirs|900108:400:10 900162:0:6 900163:0:6 900164:0:6 900165:0:6"
 
 #    TofuBuffVendor.Slot4
 #        Description: Well Fed (spell group 1001): copies of Halaani Whiskey and Smoked Sagefish; Smuggled Stormstout, Raptor Punch, and the five Pilgrim's Bounty dishes (Slow-Roasted Turkey, Spice Bread Stuffing, Pumpkin Pie, Cranberry Chutney, Candied Sweet Potato).
 
-TofuBuffVendor.Slot4 = "Buffs|Well Fed|900166:0:2 900167:0:2 900112:200:9 900190:200:9 900220:1600:12 900221:1600:12 900222:1000:11 900223:1600:12 900224:1600:12"
+TofuBuffVendor.Slot4 = "Buffs|Well Fed|900166:0:5 900167:0:5 900112:200:9 900190:200:9 900220:1600:12 900221:1600:12 900222:1000:11 900223:1600:12 900224:1600:12"
 
 #    TofuBuffVendor.Slot5
 #        Description: Perfumes (spell group 1114): Smuggled Enchantress, VICTORY, and Forever perfumes.
@@ -56,12 +74,12 @@ TofuBuffVendor.Slot6 = "Buffs|Lovely Cards|900194:1000:11 900195:400:10 900196:2
 #    TofuBuffVendor.Slot7
 #        Description: Weapon Enhancements: copies of Heavy Sharpening Stone, Heavy Weightstone, Minor Wizard Oil.
 
-TofuBuffVendor.Slot7 = "Buffs|Weapon Enhancements|900168:0:6 900169:0:6 900170:0:6"
+TofuBuffVendor.Slot7 = "Buffs|Weapon Enhancements|900168:0:2 900169:0:2 900170:0:2"
 
 #    TofuBuffVendor.Slot8
 #        Description: Class Buffs: Pocket Raid Party, Pocket Amplify Magic, Pocket Dampen Magic, Pocket Fear Ward.
 
-TofuBuffVendor.Slot8 = "Buffs|Class Buffs|900226:0:13 900227:0:8 900228:0:8 900229:0:10"
+TofuBuffVendor.Slot8 = "Buffs|Class Buffs|900226:0:7 900227:0:2 900228:0:2 900229:0:8"
 
 #    TofuBuffVendor.Slot9
 #        Description: Stacking Buffs (stack with everything above): Smuggled Crystals of Vitality, Insight, Ferocity; Midsummer Toasted Smorc, Sausage, Fire-toasted Bun, Elderberry Pie; Toasting Goblet; Mistletoe; Lesser, regular, and Greater Mark of the Dawn; Hallow's End candies (Pyroblast Cinnamon Ball, G.N.E.R.D.S., Soothing Spearmint Candy, Chewy Fel Taffy); Oil of Olaf; Bogling Root; Bloodthistle; Iron Boot Flask.
@@ -71,22 +89,22 @@ TofuBuffVendor.Slot9 = "Buffs|Stacking Buffs|900109:400:10 900110:200:9 900111:2
 #    TofuBuffVendor.Slot10
 #        Description: Potions (cooldown category 4): copies of Healing, Lesser Mana, Minor Rejuvenation, Rage, Swiftness, Shadow Protection, Holy Protection Potion.
 
-TofuBuffVendor.Slot10 = "Consumables|Potions|900171:0:4 900172:0:4 900173:0:4 900174:0:4 900175:0:4 900176:0:4 900177:0:4"
+TofuBuffVendor.Slot10 = "Consumables|Potions|900171:0:6 900172:0:6 900173:0:6 900174:0:6 900175:0:6 900176:0:6 900177:0:6"
 
 #    TofuBuffVendor.Slot11
 #        Description: Runes (cooldown category 1153): copies of Demonic Rune, Thistle Tea, Heavy Stone Statue, Chipped Power Core; Smuggled Fishliver Oil and Battle Standard.
 
-TofuBuffVendor.Slot11 = "Consumables|Runes|900178:0:7 900179:0:7 900180:0:7 900181:0:7 900215:1600:12 900216:2500:13"
+TofuBuffVendor.Slot11 = "Consumables|Runes|900178:0:4 900179:0:4 900180:0:4 900181:0:4 900215:1600:12 900216:2500:13"
 
 #    TofuBuffVendor.Slot12
 #        Description: Engineering Consumables (cooldown category 24): copies of Big Bronze Bomb, Heavy Dynamite, Explosive Sheep (they keep the stock Engineering skill requirement).
 
-TofuBuffVendor.Slot12 = "Consumables|Engineering Consumables|900182:0:7 900183:0:7 900184:0:7"
+TofuBuffVendor.Slot12 = "Consumables|Engineering Consumables|900182:0:3 900183:0:3 900184:0:3"
 
 #    TofuBuffVendor.Slot13
 #        Description: World Goods: copies of Magic Dust, Glowing Cat Figurine, Potion of Curing, Mageweave Bandage, Flame Deflector; Smuggled Bag of Marbles, Really Sticky Glue, Faintly Glowing Skull, Severed Voodoo Claw, Tricky Treat, Glowing Wax Stick, Cinder Bracers.
 
-TofuBuffVendor.Slot13 = "Consumables|World Goods|900185:0:7 900186:0:7 900187:0:4 900188:0:3 900189:0:5 900114:1000:11 900115:1600:12 900117:1600:12 900118:400:10 900217:200:9 900218:1000:11 900219:2500:13"
+TofuBuffVendor.Slot13 = "Consumables|World Goods|900185:0:8 900186:0:8 900187:0:8 900188:0:3 900189:0:8 900114:1000:11 900115:1600:12 900117:1600:12 900118:400:10 900217:200:9 900218:1000:11 900219:2500:13"
 
 #    TofuBuffVendor.Slot14 to TofuBuffVendor.Slot20
 #        Description: Free slots, same format.

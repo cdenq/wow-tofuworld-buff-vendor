@@ -11,12 +11,13 @@ Buffian <Twink Consumables> (creature 900044, model of Slahtz) is a config-drive
 - The cache is changed only on the world thread (`WorldScript::OnUpdate`), after map threads finish. `.reload npc_vendor` clears the cache; the module rebuilds its lists within a second.
 - At most 150 items per slot (client limit). Unknown item IDs, bad tokens, and honor amounts with no honor-only ExtendedCost are logged and skipped.
 - Item scripts: `item_tofu_twink_consumable` makes an item usable only at level 19 or below. `item_tofu_twink_pvp_consumable` adds: anything in a battleground or arena; in a duel, targeted items (use spell needs a unit target) only on the opponent; elsewhere, targeted items only on an enemy player and untargeted ones only with the PvP flag on. Playerbots count as players. Refused uses keep the item and its cooldown.
+- `TofuBuffVendor.RankText1` to `RankText14`: what each rank unlocks, for the Forever Journal's rank ladder. `src/TofuBuffVendorRanks.h` exposes them and every gated item's lowest rank (`RankUnlockText(rank)`, `ItemRanks()`) to other modules.
 - Spell script `spell_tofu_cinder_elemental_level_20` (on the Tofu copy of Summon Cinder Elemental that Smuggled Cinder Bracers cast): sets the summoned Cinder Elemental 17003 to level 20 with level-20 stats and weapon damage.
 - The items and their spell copies are not in this repo: wow-tofuworld-internal `tools/buffian-items/generate.py` builds them into `sql/db_world/tofu_2026_12_20_04_buffian_items.sql` (copies of stock consumables, Smuggled copies of limited items, and Pocket class-buff items), and the client patch carries their Item.dbc and Spell.dbc rows.
 
 ## Files
 
-- `src/tofu_buff_vendor.cpp` (conf, menus, vendor lists, rank gate), `src/tofu_buff_vendor_twink_items.cpp` (item scripts, Cinder Elemental script), `src/tofu_buff_vendor_loader.cpp`
+- `src/tofu_buff_vendor.cpp` (conf, menus, vendor lists, rank gate), `src/TofuBuffVendorRanks.h` (rank data for other modules), `src/tofu_buff_vendor_twink_items.cpp` (item scripts, Cinder Elemental script), `src/tofu_buff_vendor_loader.cpp`
 - `conf/tofu_buff_vendor.conf.dist`: the full Buffian layout (13 lists).
 - `data/sql/db-world/updates/tofu_buff_vendor_2026_11_22_00_buffian.sql`: creature_template and creature_template_model 900044, npc_text 900067 (greeting). Re-runnable. No spawn: place with `.npc add 900044`.
 - `sql-revert/db-world/revert_tofu_buff_vendor_2026_11_22_00_buffian.sql`: hand revert, run only after removing the module.
