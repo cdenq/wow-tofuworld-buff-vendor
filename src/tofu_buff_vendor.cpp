@@ -1,9 +1,9 @@
 /*
  * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor)
  *
- * Buffian <Twink Consumables>, creature entry 900044, ScriptName npc_tofu_buff_vendor.
- * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20 each hold one vendor list: "Page|Menu label|tokens" (the list sits on a second gossip page named Page) or "Menu label|tokens" (the list sits on the greeting page).
- * The greeting shows every page (in the order its first slot appears) and every page-less slot; a page shows its slots in slot number order and a Back option. Clicking a slot opens its item list in Buffian's own vendor window.
+ * The level-19 bracket's three vendors, one script (ScriptName npc_tofu_buff_vendor): Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092.
+ * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20 each hold one vendor list, "Shelf|Menu label|tokens". The shelf picks the NPC that sells it: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria).
+ * An NPC's greeting shows its lists in slot number order, then "Evaluate my path in the nineteen bracket." (TofuPathAdvisor of mod-racial-trait-swap, left out when that module is not built) and "What's the 19 twink bracket?". Clicking a list opens it in that NPC's own vendor window.
  * A token is "item", "item:honor", or "item:honor:rank". honor 0 (or none) sells the item for its item_template BuyPrice in gold; honor N sells it for N honor points through the stock honor-only ItemExtendedCost with exactly that amount (looked up in ItemExtendedCost.dbc; an amount with no such entry is logged and the item skipped). rank R (1 to 14) refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept.
  * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
  * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
@@ -28,7 +28,14 @@
 #include "WorldScript.h"
 #include "WorldSession.h"
 
+// The path advisor of mod-racial-trait-swap (built into the same worldserver). Without it the vendors offer no evaluation.
+#if __has_include("TofuPathAdvisor.h")
+#include "TofuPathAdvisor.h"
+#define TOFU_VENDOR_HAS_ADVISOR 1
+#endif
+
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -41,13 +48,45 @@ namespace TofuBuffVendor
 {
     constexpr uint32 MAX_SLOTS = 20;
     constexpr uint32 LIST_KEY_FIRST = 900045;          // Slot1; SlotN uses LIST_KEY_FIRST + N - 1 (registered 900045 to 900064)
-    constexpr uint32 GREETING_TEXT_ID = 900067;        // npc_text row from the module SQL
     constexpr uint32 MAX_ITEMS_PER_SLOT = 150;         // MAX_VENDOR_ITEMS in Creature.h: the client's SMSG_LIST_INVENTORY limit
     constexpr uint32 CHECK_INTERVAL_MS = 1000;
     constexpr char const* KEY_PREFIX = "TofuBuffVendor.Slot";
     constexpr uint32 MAX_RANK = 14;                    // vanilla PvP ranks: CharTitles 1 to 14 (Alliance), 15 to 28 (Horde)
-    constexpr uint32 ACTION_BACK = 0;                  // gossip action: back to the greeting
-    constexpr uint32 ACTION_PAGE_FIRST = 1000;         // gossip action: open page N (ACTION_PAGE_FIRST + N); slot actions are the slot numbers 1 to 20
+    constexpr uint32 ACTION_BACK = 0;                  // gossip action: back to the greeting; slot actions are the slot numbers 1 to 20
+    constexpr uint32 ACTION_EVALUATE = 1000;           // gossip action: the level 19 path evaluation
+    constexpr uint32 ACTION_BRACKET = 1001;            // gossip action: what the 19 twink bracket is, and how to pause experience
+    constexpr uint8 BRACKET_MAX_LEVEL = 19;
+    constexpr uint32 TEXT_BEYOND_BRACKET = 900096;     // npc_text of mod-racial-trait-swap: above level 19, talk to Swirl
+
+    // One NPC: the conf shelf it sells and its pages (npc_text rows from the module SQL).
+    struct Vendor
+    {
+        uint32 entry;
+        char const* shelf;
+        uint32 greetingText;
+        uint32 evaluationText;
+        uint32 bracketText;
+    };
+
+    constexpr Vendor VENDORS[] =
+    {
+        { 900044, "Buffs", 900067, 900205, 900206 }, // Perrin Gravecamp
+        { 900091, "Consumables", 900207, 900208, 900209 }, // Victor Flagg
+        { 900092, "Enhancements", 900210, 900211, 900212 }, // Pyria Dawnduel
+    };
+
+    Vendor const* FindVendor(uint32 entry)
+    {
+        for (Vendor const& vendor : VENDORS)
+            if (vendor.entry == entry)
+                return &vendor;
+        return nullptr;
+    }
+
+    bool IsShelf(std::string const& name)
+    {
+        return std::any_of(std::begin(VENDORS), std::end(VENDORS), [&name](Vendor const& vendor) { return name == vendor.shelf; });
+    }
 
     // One conf token: an item and its price and rank gate.
     struct RawItem
@@ -61,7 +100,7 @@ namespace TofuBuffVendor
     struct RawSlot
     {
         uint32 number = 0;                             // 1 to 20
-        std::string page;                              // empty: on the greeting page
+        std::string shelf;                             // one of VENDORS
         std::string label;
         std::vector<RawItem> items;
     };
@@ -71,7 +110,7 @@ namespace TofuBuffVendor
     {
         uint32 number = 0;
         uint32 listKey = 0;
-        std::string page;
+        std::string shelf;
         std::string label;
         uint32 itemCount = 0;
     };
@@ -81,7 +120,6 @@ namespace TofuBuffVendor
         uint32 generation = 0;
         bool enable = false;
         std::vector<Slot> slots;                       // only slots with at least one valid item
-        std::vector<std::string> pages;                // pages with at least one slot, in the order their first slot appears
         std::map<std::pair<uint32, uint32>, uint32> ranks;   // (list key, item) -> rank needed (only gated items)
         std::vector<std::string> rankText;             // index 1 to 14: TofuBuffVendor.RankText<N>
     };
@@ -150,7 +188,7 @@ namespace TofuBuffVendor
         return true;
     }
 
-    // "Page|Label|1477:0:3 900108:200:9" or "Label|1477 2289". Spaces and commas both separate tokens.
+    // "Buffs|Scrolls|1477:0:3 900108:200:9". Spaces and commas both separate tokens.
     RawSlot ParseSlot(uint32 number, std::string const& value)
     {
         RawSlot slot;
@@ -160,7 +198,7 @@ namespace TofuBuffVendor
         if (bar == std::string::npos)
         {
             if (!Trim(value).empty())
-                LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} has no '|' between the menu label and the items; the slot is ignored.", KEY_PREFIX, number);
+                LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} is not Shelf|Menu label|items; the slot is ignored.", KEY_PREFIX, number);
             return slot;
         }
 
@@ -170,7 +208,7 @@ namespace TofuBuffVendor
             slot.label = Trim(head);
         else
         {
-            slot.page = Trim(head.substr(0, first));
+            slot.shelf = Trim(head.substr(0, first));
             slot.label = Trim(head.substr(first + 1));
         }
 
@@ -189,6 +227,12 @@ namespace TofuBuffVendor
         if (slot.label.empty() && !slot.items.empty())
         {
             LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} has items but no menu label; the slot is ignored.", KEY_PREFIX, number);
+            slot.items.clear();
+        }
+
+        if (!slot.items.empty() && !IsShelf(slot.shelf))
+        {
+            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{}: shelf '{}' is not Buffs, Consumables, or Enhancements; the slot is ignored.", KEY_PREFIX, number, slot.shelf);
             slot.items.clear();
         }
 
@@ -316,13 +360,11 @@ namespace TofuBuffVendor
                 Slot slot;
                 slot.number = rs.number;
                 slot.listKey = key;
-                slot.page = rs.page;
+                slot.shelf = rs.shelf;
                 slot.label = rs.label;
                 slot.itemCount = count;
                 state->slots.push_back(slot);
                 total += count;
-                if (!slot.page.empty() && std::find(state->pages.begin(), state->pages.end(), slot.page) == state->pages.end())
-                    state->pages.push_back(slot.page);
             }
         }
 
@@ -391,27 +433,38 @@ namespace TofuBuffVendor
         }
     }
 
-    // The greeting: every page, then every page-less slot, in conf order.
-    void SendMainMenu(Player* player, Creature* creature, State const& state)
+    // The greeting: the NPC's lists in slot number order, the evaluation, and the bracket page.
+    void SendMainMenu(Player* player, Creature* creature, State const& state, Vendor const& vendor)
     {
         ClearGossipMenuFor(player);
-        for (uint32 i = 0; i < state.pages.size(); ++i)
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT, state.pages[i], state.generation, ACTION_PAGE_FIRST + i);
         for (Slot const& slot : state.slots)
-            if (slot.page.empty())
+            if (slot.shelf == vendor.shelf)
                 AddGossipItemFor(player, GOSSIP_ICON_VENDOR, slot.label, state.generation, slot.number);
-        SendGossipMenuFor(player, GREETING_TEXT_ID, creature->GetGUID());
+#ifdef TOFU_VENDOR_HAS_ADVISOR
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Evaluate my path in the nineteen bracket.", state.generation, ACTION_EVALUATE);
+#endif
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the 19 twink bracket?", state.generation, ACTION_BRACKET);
+        SendGossipMenuFor(player, vendor.greetingText, creature->GetGUID());
     }
 
-    void SendPage(Player* player, Creature* creature, State const& state, uint32 index)
+    // A page of text with only Back.
+    void SendTextPage(Player* player, Creature* creature, State const& state, uint32 text)
     {
         ClearGossipMenuFor(player);
-        for (Slot const& slot : state.slots)
-            if (slot.page == state.pages[index])
-                AddGossipItemFor(player, GOSSIP_ICON_VENDOR, slot.label, state.generation, slot.number);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", state.generation, ACTION_BACK);
-        SendGossipMenuFor(player, GREETING_TEXT_ID, creature->GetGUID());
+        SendGossipMenuFor(player, text, creature->GetGUID());
     }
+
+#ifdef TOFU_VENDOR_HAS_ADVISOR
+    // The advisor's pages in this NPC's words. Its Back option comes back as (GOSSIP_SENDER_MAIN, ACTION_BACK). Fields are set by name, so the others stay 0 (no retraining here).
+    TofuPathAdvisor::Voice VoiceOf(Vendor const& vendor)
+    {
+        TofuPathAdvisor::Voice voice{};
+        voice.evaluationText = vendor.evaluationText;
+        voice.backAction = ACTION_BACK;
+        return voice;
+    }
+#endif
 
     // Rank title R for the buyer's team; any higher rank title of either faction also passes.
     bool HasRank(Player* player, uint32 rank)
@@ -459,7 +512,7 @@ namespace TofuBuffVendor
 
         Creature* vendor = player->GetMap()->GetCreature(vendorGuid);
         player->SendBuyError(BUY_ERR_RANK_REQUIRE, vendor, item, 0);
-        ChatHandler(player->GetSession()).PSendSysMessage("Buffian sells this only to holders of the {} title or a higher rank.", RankTitleName(player, it->second));
+        ChatHandler(player->GetSession()).PSendSysMessage("{} sells this only to holders of the {} title or a higher rank.", vendor ? vendor->GetName() : "This vendor", RankTitleName(player, it->second));
         item = 0;
     }
 }
@@ -500,11 +553,12 @@ public:
     bool OnGossipHello(Player* player, Creature* creature) override
     {
         auto state = TofuBuffVendor::GetLive();
-        if (!state || !state->enable)
+        TofuBuffVendor::Vendor const* vendor = TofuBuffVendor::FindVendor(creature->GetEntry());
+        if (!state || !state->enable || !vendor)
             return false;   // core default gossip
 
         player->TalkedToCreature(creature->GetEntry(), creature->GetGUID());
-        TofuBuffVendor::SendMainMenu(player, creature, *state);
+        TofuBuffVendor::SendMainMenu(player, creature, *state, *vendor);
         return true;
     }
 
@@ -513,38 +567,52 @@ public:
         using namespace TofuBuffVendor;
 
         auto state = GetLive();
-        if (!state || !state->enable)
+        Vendor const* vendor = FindVendor(creature->GetEntry());
+        if (!state || !state->enable || !vendor)
         {
             CloseGossipMenuFor(player);
             return true;
         }
 
+#ifdef TOFU_VENDOR_HAS_ADVISOR
+        if (sender == TofuPathAdvisor::GOSSIP_SENDER_ADVISOR)
+            return TofuPathAdvisor::HandleSelect(player, creature, action, VoiceOf(*vendor));
+#endif
+
         // A menu opened before a .reload config carries the old generation; show the current menu instead.
         if (sender != state->generation || action == ACTION_BACK)
         {
-            SendMainMenu(player, creature, *state);
+            SendMainMenu(player, creature, *state, *vendor);
             return true;
         }
 
-        if (action >= ACTION_PAGE_FIRST)
+        if (action == ACTION_BRACKET)
         {
-            if (action - ACTION_PAGE_FIRST < state->pages.size())
-                SendPage(player, creature, *state, action - ACTION_PAGE_FIRST);
-            else
-                SendMainMenu(player, creature, *state);
+            SendTextPage(player, creature, *state, vendor->bracketText);
             return true;
         }
+
+#ifdef TOFU_VENDOR_HAS_ADVISOR
+        if (action == ACTION_EVALUATE)
+        {
+            if (player->GetLevel() > BRACKET_MAX_LEVEL)
+                SendTextPage(player, creature, *state, TEXT_BEYOND_BRACKET);
+            else
+                TofuPathAdvisor::ShowEvaluation(player, creature, TofuPathAdvisor::DOMAIN_PVP_19, VoiceOf(*vendor));
+            return true;
+        }
+#endif
 
         CloseGossipMenuFor(player);
 
         for (Slot const& slot : state->slots)
         {
-            if (slot.number != action)
+            if (slot.number != action || slot.shelf != vendor->shelf)
                 continue;
 
             if (!sObjectMgr->GetNpcVendorItemList(slot.listKey))
             {
-                ChatHandler(player->GetSession()).SendSysMessage("Buffian is restocking. Try again in a moment.");
+                ChatHandler(player->GetSession()).PSendSysMessage("{} is restocking. Try again in a moment.", creature->GetName());
                 return true;
             }
 

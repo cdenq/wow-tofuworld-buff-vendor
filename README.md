@@ -2,11 +2,11 @@
 
 Tofu Worldview module, deployed as `mod-tofu-buff-vendor` (loader `Addmod_tofu_buff_vendorScripts`). Built for the mod-playerbots fork of AzerothCore (branch Playerbot); it has no mod-playerbots dependency.
 
-Buffian <Twink Consumables> (creature 900044, model of Slahtz) is a config-driven multivendor for the level-19 battleground bracket. His greeting offers two pages, Buffs and Consumables; each lists vendor lists, one per family of buffs that cannot stack. Prices are gold or honor, and every item can need a vanilla PvP rank title.
+Three config-driven multivendors for the level-19 battleground bracket: Perrin Gravecamp <Twink Buffs> (creature 900044), Victor Flagg <Twink Consumables> (900091), and Pyria Dawnduel <Twink Enhancements> (900092, no items yet). Each greeting shows that NPC's vendor lists (one per family of buffs that cannot stack), "Evaluate my path in the nineteen bracket." (the path advisor of mod-racial-trait-swap, left out when that module is not built), and "What's the 19 twink bracket?". Prices are gold or honor, and every item can need a vanilla PvP rank title.
 
 ## How it works
 
-- `TofuBuffVendor.Slot1` to `TofuBuffVendor.Slot20` in `tofu_buff_vendor.conf` each hold `Page|Menu label|tokens` (the list sits on that page) or `Menu label|tokens` (on the greeting). A token is `item`, `item:honor`, or `item:honor:rank`: honor 0 sells for the item's gold `BuyPrice`; honor N sells for N honor through the stock honor-only `ItemExtendedCost` with that exact amount; rank R refuses the purchase unless the buyer knows rank title R (CharTitles R Alliance, R + 14 Horde) or a higher one. Edit the conf and run `.reload config`; the lists change within a second, with no rebuild, restart, or Cache deletion.
+- `TofuBuffVendor.Slot1` to `TofuBuffVendor.Slot20` in `tofu_buff_vendor.conf` each hold `Shelf|Menu label|tokens`; the shelf picks the NPC: `Buffs` (Perrin), `Consumables` (Victor), or `Enhancements` (Pyria). A token is `item`, `item:honor`, or `item:honor:rank`: honor 0 sells for the item's gold `BuyPrice`; honor N sells for N honor through the stock honor-only `ItemExtendedCost` with that exact amount; rank R refuses the purchase unless the buyer knows rank title R (CharTitles R Alliance, R + 14 Horde) or a higher one. Edit the conf and run `.reload config`; the lists change within a second, with no rebuild, restart, or Cache deletion.
 - The lists live only in the core's in-memory vendor cache (`ObjectMgr::AddVendorItem` with `persist = false`) under list keys 900045 (Slot1) to 900064 (Slot20). Nothing is written to `npc_vendor`. Purchases work through the session's current vendor list (`WorldSession::SendListInventory(guid, vendorEntry)` and `Player::BuyItemFromVendorSlot`); the rank gate is the PlayerScript hook `OnPlayerBeforeBuyItemFromVendor`, which cancels a refused purchase (buy error "rank required" and a chat line naming the title).
 - The cache is changed only on the world thread (`WorldScript::OnUpdate`), after map threads finish. `.reload npc_vendor` clears the cache; the module rebuilds its lists within a second.
 - At most 150 items per slot (client limit). Unknown item IDs, bad tokens, and honor amounts with no honor-only ExtendedCost are logged and skipped.
@@ -18,16 +18,16 @@ Buffian <Twink Consumables> (creature 900044, model of Slahtz) is a config-drive
 ## Files
 
 - `src/tofu_buff_vendor.cpp` (conf, menus, vendor lists, rank gate), `src/TofuBuffVendorRanks.h` (rank data for other modules), `src/tofu_buff_vendor_twink_items.cpp` (item scripts, Cinder Elemental script), `src/tofu_buff_vendor_loader.cpp`
-- `conf/tofu_buff_vendor.conf.dist`: the full Buffian layout (13 lists).
-- `data/sql/db-world/updates/tofu_buff_vendor_2026_11_22_00_buffian.sql`: creature_template and creature_template_model 900044, npc_text 900067 (greeting). Re-runnable. No spawn: place with `.npc add 900044`.
+- `conf/tofu_buff_vendor.conf.dist`: the full layout (13 lists).
+- `data/sql/db-world/updates/tofu_buff_vendor_2026_11_22_00_buffian.sql`: the three NPCs and their texts. Re-runnable. No spawns: place with `.npc add <entry>`.
 - `sql-revert/db-world/revert_tofu_buff_vendor_2026_11_22_00_buffian.sql`: hand revert, run only after removing the module.
 
-IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creature 900044, list keys 900045 to 900064 (no table rows; never use them for `npc_vendor`), npc_text 900067. The items and spells are registered to the internal file.
+IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creatures 900044, 900091, and 900092, list keys 900045 to 900064 (no table rows; never use them for `npc_vendor`), npc_text 900067 and 900205 to 900212. Displays 900000 and 900001 (solid copies of 29795 and 29796) and the items and spells are registered to the internal file.
 
 ## Install
 
 1. Clone into `C:\azerothcore\modules\mod-tofu-buff-vendor` (on Tofu, via the `WoW Projects\modules` deploy set), re-run CMake, and build RelWithDebInfo.
 2. Copy `tofu_buff_vendor.conf.dist` to `configs\modules\tofu_buff_vendor.conf` and set `TofuBuffVendor.Enable = 1`.
-3. Apply the internal repo's Buffian item SQL and the client patch, start the worldserver (the updater applies the module SQL), then `.npc add 900044`.
+3. Apply the internal repo's item and display SQL and the client patch, start the worldserver (the updater applies the module SQL), then `.npc add` 900044, 900091, and 900092.
 
 Startup log line with the dist slots: `mod-tofu-buff-vendor: enabled (13 slot(s), 84 item(s)).`

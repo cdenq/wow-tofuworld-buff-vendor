@@ -3,13 +3,13 @@
 ###################################################################################################
 # wow-tofuworld-buff-vendor (mod-tofu-buff-vendor)
 #
-# Buffian <Twink Consumables>, creature entry 900044. Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
+# Three vendors: Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092. Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
 #
-# Slots: TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20. Each value is "Page|Menu label|tokens" or "Menu label|tokens". A slot with a page sits on that page: Buffian's greeting lists every page (in the order its first slot appears) and every slot without a page; a page lists its slots in slot number order, then Back. A slot with no valid items is not shown, so empty slots can stay in the file. A slot holds at most 150 items.
+# Slots: TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20. Each value is "Shelf|Menu label|tokens". The shelf picks the NPC whose greeting lists the slot, in slot number order: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria). Any other shelf is logged and the slot ignored. A slot with no valid items is not shown, so empty slots can stay in the file. A slot holds at most 150 items.
 # Tokens are separated by spaces or commas and show in the vendor window in the order written. A token is "item", "item:honor", or "item:honor:rank":
 #   honor 0 (or left out): the item costs its item_template BuyPrice in gold.
 #   honor N: the item costs N honor points instead, through the stock honor-only ItemExtendedCost with exactly that amount (ItemExtendedCost.dbc). Amounts with one: 100, 200, 300, 400, 500, 700, 1000, 1250, 1600, 2400, 2500, 3000, 5000, 6000, 8000, 10000, 12000, and more. An amount with none is logged and the item skipped.
-#   rank R (1 to 14): Buffian refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title. The item stays visible.
+#   rank R (1 to 14): the vendor refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title. The item stays visible.
 # Unknown item IDs are logged and skipped. The Forever Journal reads these tokens for its rank ladder and tooltips (claude/todo/journal/pvp.md, V6), so keep the format.
 #
 # Convention: one slot per buff group that cannot stack (only one buff of the group can be active at a time), plus one slot for buffs that stack with everything. The item table (prices, ranks, sources) is in the project doc claude/modules/mod-tofu-buff-vendor.md.
@@ -18,13 +18,13 @@
 ###################################################################################################
 
 #    TofuBuffVendor.Enable
-#        Description: Buffian's menus. 0 makes him show the core's default (empty) gossip.
+#        Description: The three vendors' menus. 0 makes them show the core's default (empty) gossip.
 #        Default:     0
 
 TofuBuffVendor.Enable = 0
 
 #    TofuBuffVendor.RankText1 to TofuBuffVendor.RankText14
-#        Description: What each vanilla PvP rank unlocks at Buffian, in a few words, shown by the Forever Journal's rank ladder (read through TofuBuffVendorRanks.h). Keep it in step with the rank tokens of the slots below. Empty: nothing (RankText14 stays empty until Smuggled Charged Crystal Focus, tier 7, is sold).
+#        Description: What each vanilla PvP rank unlocks at the three vendors, in a few words, shown by the Forever Journal's rank ladder (read through TofuBuffVendorRanks.h). Keep it in step with the rank tokens of the slots below. Empty: nothing (RankText14 stays empty until Smuggled Charged Crystal Focus, tier 7, is sold).
 
 TofuBuffVendor.RankText1 = ""
 TofuBuffVendor.RankText2 = "Weapon enhancements, Pocket Amplify Magic, and Pocket Dampen Magic"

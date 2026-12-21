@@ -1,5 +1,5 @@
 /*
- * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor): the level-19 limit, PvP rule, and Cinder Elemental level for the items Buffian sells.
+ * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor): the level-19 limit, PvP rule, and Cinder Elemental level for the items the twink vendors sell.
  *
  * The items themselves (item_template, item_dbc, spell_dbc copies) are built by the internal repo's tools/buffian-items/generate.py (sql/db_world/tofu_2026_12_20_04_buffian_items.sql); the full item table is in the project doc claude/modules/mod-tofu-buff-vendor.md.
  * ScriptName item_tofu_twink_consumable: usable anywhere at level 19 or below.

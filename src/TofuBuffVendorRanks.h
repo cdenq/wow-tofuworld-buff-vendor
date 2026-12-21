@@ -1,7 +1,7 @@
 /*
  * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor): read-only rank data for other modules.
  *
- * Asked for by the Forever Journal's PvP tab (rank ladder text and Buffian tooltip lines), which includes this header behind __has_include("TofuBuffVendorRanks.h").
+ * Asked for by the Forever Journal's PvP tab (rank ladder text and vendor item tooltip lines), which includes this header behind __has_include("TofuBuffVendorRanks.h").
  * Both functions read the vendor state the module last built from its conf (startup and .reload config); they are safe to call from any thread and return empty values before the first build or with TofuBuffVendor.Enable = 0.
  */
 
@@ -16,10 +16,10 @@
 
 namespace TofuBuffVendor
 {
-    // The conf's TofuBuffVendor.RankText<rank> (what vanilla rank 1 to 14 unlocks at Buffian); empty for none or a rank outside 1 to 14.
+    // The conf's TofuBuffVendor.RankText<rank> (what vanilla rank 1 to 14 unlocks at the three vendors); empty for none or a rank outside 1 to 14.
     std::string RankUnlockText(uint8 rank);
 
-    // Every item Buffian sells with a rank gate, and the lowest rank that buys it, sorted by item ID.
+    // Every item the three vendors sell with a rank gate, and the lowest rank that buys it, sorted by item ID.
     std::vector<std::pair<uint32, uint8>> ItemRanks();
 }
 
