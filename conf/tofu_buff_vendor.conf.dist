@@ -124,17 +124,17 @@ TofuBuffVendor.Slot16 = "Enhancements|Cloak|900239 900240 900241 900242 900243 9
 #    TofuBuffVendor.Slot17
 #        Description: Enchant scrolls: +9 Stamina, +9 Strength, +15 spell power, +7 Intellect, +9 Spirit, 5 mana per 5 sec, +5 defense rating.
 
-TofuBuffVendor.Slot17 = "Enhancements|Wrist|900247 900248 900249 900250 900251 900252 900253"
+TofuBuffVendor.Slot17 = "Enhancements|Bracers|900247 900248 900249 900250 900251 900252 900253"
 
 #    TofuBuffVendor.Slot18
 #        Description: Enchant scrolls: +15 Agility, +20 Shadow, +20 Frost, +20 Fire, +16 spell power, +10 haste rating, +7 Strength.
 
-TofuBuffVendor.Slot18 = "Enhancements|Hands|900254 900255 900256 900257 900258 900259 900260"
+TofuBuffVendor.Slot18 = "Enhancements|Gloves|900254 900255 900256 900257 900258 900259 900260"
 
 #    TofuBuffVendor.Slot19
 #        Description: Enchant scrolls: legs +24 armor (Heavy Armor); feet Minor Speed, +7 Stamina, +7 Agility, +5 hit rating, +5 Spirit.
 
-TofuBuffVendor.Slot19 = "Enhancements|Legs & Feet|900261 900262 900263 900264 900265 900266"
+TofuBuffVendor.Slot19 = "Enhancements|Pants & Boots|900261 900262 900263 900264 900265 900266"
 
 #    TofuBuffVendor.Slot20
 #        Description: Enchant scrolls for any melee weapon: +30 spell power, +22 Intellect, +20 Spirit, +15 Agility, +15 Strength, +5 damage, Crusader, Fiery Weapon, Lifestealing, Icy Chill, Unholy Weapon, Steel Weapon Chain.
