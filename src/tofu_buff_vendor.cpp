@@ -61,6 +61,8 @@ namespace TofuBuffVendor
     constexpr uint32 ACTION_BACK = 0;                  // gossip action: back to the greeting; slot actions are the slot numbers 1 to 28
     constexpr uint32 ACTION_EVALUATE = 1000;           // gossip action: the level 19 path evaluation
     constexpr uint32 ACTION_BRACKET = 1001;            // gossip action: what the 19 twink bracket is, and how to pause experience
+    constexpr uint32 ACTION_PETS = 1002;               // gossip action: the list of hunter pets
+    constexpr uint32 ACTION_PET_FIRST = 1100;          // gossip action: page of PET_PAGES[action - ACTION_PET_FIRST]
     constexpr uint8 BRACKET_MAX_LEVEL = 19;
     constexpr uint32 TEXT_BEYOND_BRACKET = 900096;     // npc_text of mod-racial-trait-swap: above level 19, talk to Swirl
 
@@ -87,14 +89,36 @@ namespace TofuBuffVendor
         uint32 greetingText;
         uint32 evaluationText;
         uint32 bracketText;
+        uint32 petsText;
     };
 
     constexpr Vendor VENDORS[] =
     {
-        { 900044, "Buffs", 900067, 0, 0 }, // Perrin Gravecamp
-        { 900091, "Consumables", 900207, 0, 0 }, // Victor Flagg
-        { 900092, "Enhancements", 900210, 0, 0 }, // Pyria Dawnduel
-        { 900101, "", 900213, 900214, 900215 }, // Gorrin Holdfast <Twink Info>: no shelf, the evaluation and the bracket page
+        { 900044, "Buffs", 900067, 0, 0, 0 }, // Perrin Gravecamp
+        { 900091, "Consumables", 900207, 0, 0, 0 }, // Victor Flagg
+        { 900092, "Enhancements", 900210, 0, 0, 0 }, // Pyria Dawnduel
+        { 900101, "", 900213, 900214, 900215, 900216 }, // Gorrin Holdfast <Twink Info>: no shelf, the evaluation, the bracket page, and the hunter pets
+    };
+
+    // One hunter pet family: its option in the pet list and its page (npc_text from the module SQL).
+    struct PetPage
+    {
+        char const* label;
+        uint32 text;
+    };
+
+    // In menu order.
+    constexpr PetPage PET_PAGES[] =
+    {
+        { "Spider", 900217 },
+        { "Wolf", 900218 },
+        { "Bat", 900219 },
+        { "Ravager", 900220 },
+        { "Serpent", 900221 },
+        { "Carrion bird", 900222 },
+        { "Bird of prey", 900223 },
+        { "Cat", 900224 },
+        { "Hyena", 900225 },
     };
 
     Vendor const* FindVendor(uint32 entry)
@@ -479,7 +503,7 @@ namespace TofuBuffVendor
         player->GetSession()->SendPacket(&data);
     }
 
-    // The greeting: the NPC's lists in slot number order, then the evaluation and the bracket page when the NPC offers them.
+    // The greeting: the NPC's lists in slot number order, then the evaluation, the bracket page, and the hunter pets when the NPC offers them.
     void SendMainMenu(Player* player, Creature* creature, State const& state, Vendor const& vendor)
     {
         ClearGossipMenuFor(player);
@@ -492,14 +516,28 @@ namespace TofuBuffVendor
 #endif
         if (vendor.bracketText)
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the 19 twink bracket?", state.generation, ACTION_BRACKET);
+        if (vendor.petsText)
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the best hunter pet here?", state.generation, ACTION_PETS);
         PushText(player, vendor.greetingText);
         SendGossipMenuFor(player, vendor.greetingText, creature->GetGUID());
     }
 
-    // A page of text with only Back.
-    void SendTextPage(Player* player, Creature* creature, State const& state, uint32 text)
+    // A page of text with only Back, which leads to backAction (the greeting unless given).
+    void SendTextPage(Player* player, Creature* creature, State const& state, uint32 text, uint32 backAction = ACTION_BACK)
     {
         ClearGossipMenuFor(player);
+        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", state.generation, backAction);
+        PushText(player, text);
+        SendGossipMenuFor(player, text, creature->GetGUID());
+    }
+
+    // The hunter pets: one option per PET_PAGES entry, then Back to the greeting.
+    void SendPetMenu(Player* player, Creature* creature, State const& state, uint32 text)
+    {
+        ClearGossipMenuFor(player);
+        uint32 action = ACTION_PET_FIRST;
+        for (PetPage const& page : PET_PAGES)
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, page.label, state.generation, action++);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", state.generation, ACTION_BACK);
         PushText(player, text);
         SendGossipMenuFor(player, text, creature->GetGUID());
@@ -643,6 +681,18 @@ public:
         if (action == ACTION_BRACKET && vendor->bracketText)
         {
             SendTextPage(player, creature, *state, vendor->bracketText);
+            return true;
+        }
+
+        if (action == ACTION_PETS && vendor->petsText)
+        {
+            SendPetMenu(player, creature, *state, vendor->petsText);
+            return true;
+        }
+
+        if (vendor->petsText && action >= ACTION_PET_FIRST && action < ACTION_PET_FIRST + std::size(PET_PAGES))
+        {
+            SendTextPage(player, creature, *state, PET_PAGES[action - ACTION_PET_FIRST].text, ACTION_PETS);
             return true;
         }
 
