@@ -8,11 +8,13 @@
  * A token is "item", "item:price", or "item:price:rank". The price is a score in points of the item's effect (Chris, 2026-12-21): "g<points>" sells for gold, "h<points>" for honor; "0" or none keeps the item_template BuyPrice in gold; plain digits N sell for exactly N honor.
  * Gold: points x TofuBuffVendor.GoldPerPoint (x TofuBuffVendor.EnchantMultiplier when the item's use spell enchants an item permanently), at least 5g, whole gold below 20g and multiples of 5g from 20g; written into the item's in-memory ItemTemplate::BuyPrice (ObjectMgr::GetItemTemplateStoreFast), which the vendor list, the purchase, and the item query all read, so the database BuyPrice of these items is never used.
  * Honor: the gold amount before rounding x TofuBuffVendor.HonorPerGold, sold through the stock honor-only ItemExtendedCost whose amount is nearest by ratio (ItemExtendedCost.dbc; no new client data). Plain-digit honor must match an entry exactly.
- * rank R (1 to 14) refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept.
+ * rank R (1 to 14) hides the item, and refuses its purchase, unless the player knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept. A list with nothing unlocked is not in the menu.
+ * The core has no hook that hides single items of an in-memory list per player, so a list with locked items is sent by SendUnlockedItems, which follows WorldSession::SendListInventory (read at core 020e207) and keeps the real slot numbers, so buying works as usual. A list with nothing locked goes through the core.
+ * A vendor's greeting depends on the player's highest rank title: none, rank 1, or higher (VENDORS). "{rank}" in a greeting becomes that title.
  * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20) and 900093 (Slot21) to 900100 (Slot28), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
  * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
  * .reload npc_vendor clears the whole vendor cache (ObjectMgr::LoadVendors); OnUpdate notices the missing lists within a second and builds them again.
- * A GM with .gm on (Player::IsGameMaster) passes the rank gate.
+ * A GM with .gm on (Player::IsGameMaster) sees and buys everything.
  * TofuBuffVendor.RankText1 to RankText14 hold what each vanilla rank unlocks; with the (item, rank) pairs they are exposed to other modules through TofuBuffVendorRanks.h (the Forever Journal's PvP tab).
  * Faction 35 gives no reputation discount.
  */
@@ -93,6 +95,8 @@ namespace TofuBuffVendor
         uint32 entry;
         char const* shelf;
         uint32 greetingText;
+        uint32 unrankedText;                           // greeting without any rank title (0: greetingText)
+        uint32 firstRankText;                          // greeting at rank 1 (0: greetingText)
         uint32 evaluationText;
         uint32 bracketText;
         uint32 petsText;
@@ -100,10 +104,10 @@ namespace TofuBuffVendor
 
     constexpr Vendor VENDORS[] =
     {
-        { 900044, "Buffs", 900067, 0, 0, 0 }, // Perrin Gravecamp
-        { 900091, "Consumables", 900207, 0, 0, 0 }, // Victor Flagg
-        { 900092, "Enhancements", 900210, 0, 0, 0 }, // Pyria Dawnduel
-        { 900101, "", 900213, 900214, 900215, 900216 }, // Gorrin Holdfast <Twink Info>: no shelf, the evaluation, the bracket page, and the hunter pets
+        { 900044, "Buffs", 900067, 900226, 900227, 0, 0, 0 }, // Perrin Gravecamp
+        { 900091, "Consumables", 900207, 900228, 900229, 0, 0, 0 }, // Victor Flagg
+        { 900092, "Enhancements", 900210, 900230, 900231, 0, 0, 0 }, // Pyria Dawnduel
+        { 900101, "", 900213, 0, 0, 900214, 900215, 900216 }, // Gorrin Holdfast <Twink Info>: no shelf, the evaluation, the bracket page, and the hunter pets
     };
 
     // One hunter pet family: its option in the pet list and its page (npc_text from the module SQL).
@@ -175,6 +179,8 @@ namespace TofuBuffVendor
         std::string shelf;
         std::string label;
         uint32 itemCount = 0;
+        uint32 lowestRank = 0;                         // the rank that unlocks the list's first items (0: no rank needed)
+        uint32 highestRank = 0;                        // the rank that unlocks all of them
     };
 
     struct State
@@ -477,6 +483,8 @@ namespace TofuBuffVendor
             uint32 key = ListKey(rs.number);
             std::set<uint32> seen;
             uint32 count = 0;
+            uint32 lowestRank = MAX_RANK;
+            uint32 highestRank = 0;
 
             for (RawItem const& ri : rs.items)
             {
@@ -547,6 +555,8 @@ namespace TofuBuffVendor
 
                 sObjectMgr->AddVendorItem(key, id, 0, 0, extendedCost, false);
                 state->ranks[{ key, id }] = ri.rank;
+                lowestRank = std::min(lowestRank, ri.rank);
+                highestRank = std::max(highestRank, ri.rank);
                 ++count;
             }
 
@@ -558,6 +568,8 @@ namespace TofuBuffVendor
                 slot.shelf = rs.shelf;
                 slot.label = rs.label;
                 slot.itemCount = count;
+                slot.lowestRank = lowestRank;
+                slot.highestRank = highestRank;
                 state->slots.push_back(slot);
                 total += count;
             }
@@ -632,12 +644,56 @@ namespace TofuBuffVendor
         }
     }
 
-    // Sends one npc_text row to the client, as WorldSession::HandleNpcTextQueryOpcode does for a row with no BroadcastText or locale rows (these have neither), so the client's cached copy is replaced.
-    void PushText(Player* player, uint32 textId)
+    // The highest vanilla PvP rank title the player knows, of either faction (0: none).
+    uint32 HeldRank(Player* player)
+    {
+        for (uint32 rank = MAX_RANK; rank; --rank)
+            for (uint32 id : { rank, rank + MAX_RANK })
+                if (CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(id))
+                    if (player->HasTitle(title))
+                        return rank;
+        return 0;
+    }
+
+    // The rank the vendors treat the player as: the highest title, or everything for a GM with .gm on (Chris, 2026-12-21).
+    uint32 UnlockedRank(Player* player)
+    {
+        return player->IsGameMaster() ? MAX_RANK : HeldRank(player);
+    }
+
+    // The rank's title for the player's team and gender, without the character name.
+    std::string RankTitleName(Player* player, uint32 rank)
+    {
+        uint32 id = player->GetTeamId() == TEAM_HORDE ? rank + MAX_RANK : rank;
+        CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(id);
+        if (!title)
+            return "Rank " + std::to_string(rank);
+        LocaleConstant locale = player->GetSession()->GetSessionDbcLocale();
+        char const* name = player->getGender() == GENDER_FEMALE ? title->nameFemale[locale] : title->nameMale[locale];
+        if (!name || !*name)
+            name = title->nameMale[LOCALE_enUS];
+        std::string text(name ? name : "");
+        // CharTitles names hold a "%s" for the character name ("Private %s").
+        std::size_t pos = text.find("%s");
+        if (pos != std::string::npos)
+            text.erase(pos, 2);
+        return Trim(text);
+    }
+
+    // Sends one npc_text row to the client, as WorldSession::HandleNpcTextQueryOpcode does for a row with no BroadcastText or locale rows (these have neither), so the client's cached copy is replaced. "{rank}" becomes rankName.
+    void PushText(Player* player, uint32 textId, std::string const& rankName = "")
     {
         GossipText const* gossip = sObjectMgr->GetGossipText(textId);
         if (!gossip)
             return;
+
+        auto fill = [&rankName](std::string text)
+        {
+            constexpr char const* TOKEN = "{rank}";
+            for (std::size_t pos = text.find(TOKEN); pos != std::string::npos; pos = text.find(TOKEN, pos + rankName.size()))
+                text.replace(pos, std::char_traits<char>::length(TOKEN), rankName);
+            return text;
+        };
 
         WorldPacket data(SMSG_NPC_TEXT_UPDATE, 100 + gossip->Options[0].Text_0.size() * 2);
         data << textId;
@@ -645,8 +701,8 @@ namespace TofuBuffVendor
         {
             GossipTextOption const& option = gossip->Options[i];
             data << option.Probability;
-            data << (option.Text_0.empty() ? option.Text_1 : option.Text_0);
-            data << (option.Text_1.empty() ? option.Text_0 : option.Text_1);
+            data << fill(option.Text_0.empty() ? option.Text_1 : option.Text_0);
+            data << fill(option.Text_1.empty() ? option.Text_0 : option.Text_1);
             data << option.Language;
             for (uint8 j = 0; j < MAX_GOSSIP_TEXT_EMOTES; ++j)
             {
@@ -657,13 +713,29 @@ namespace TofuBuffVendor
         player->GetSession()->SendPacket(&data);
     }
 
-    // The greeting: the NPC's lists in slot number order, then the evaluation, the bracket page, and the hunter pets when the NPC offers them.
+    // The vendor's greeting for the player's highest rank title. A GM with .gm on gets the usual one.
+    uint32 GreetingFor(Player* player, Vendor const& vendor)
+    {
+        uint32 rank = UnlockedRank(player);
+        uint32 text = rank == 0 ? vendor.unrankedText : rank == 1 ? vendor.firstRankText : 0;
+        return text && sObjectMgr->GetGossipText(text) ? text : vendor.greetingText;
+    }
+
+    // The greeting: the NPC's lists the player has unlocked in slot number order, then the evaluation, the bracket page, and the hunter pets when the NPC offers them.
     void SendMainMenu(Player* player, Creature* creature, State const& state, Vendor const& vendor)
     {
         ClearGossipMenuFor(player);
+
+        uint32 rank = UnlockedRank(player);
+        std::vector<Slot const*> unlocked;
         for (Slot const& slot : state.slots)
-            if (slot.shelf == vendor.shelf)
-                AddGossipItemFor(player, GOSSIP_ICON_VENDOR, slot.label, state.generation, slot.number);
+            if (slot.shelf == vendor.shelf && slot.lowestRank <= rank)
+                unlocked.push_back(&slot);
+
+        // The client clicks a menu's only option by itself unless it has the chat icon (GossipFrame.lua), which would skip the greeting.
+        GossipOptionIcon icon = unlocked.size() == 1 ? GOSSIP_ICON_CHAT : GOSSIP_ICON_VENDOR;
+        for (Slot const* slot : unlocked)
+            AddGossipItemFor(player, icon, slot->label, state.generation, slot->number);
 #ifdef TOFU_VENDOR_HAS_ADVISOR
         if (vendor.evaluationText)
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Evaluate my path in the 19 bracket.", state.generation, ACTION_EVALUATE);
@@ -672,8 +744,10 @@ namespace TofuBuffVendor
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the 19 twink bracket?", state.generation, ACTION_BRACKET);
         if (vendor.petsText)
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the best hunter pet here?", state.generation, ACTION_PETS);
-        PushText(player, vendor.greetingText);
-        SendGossipMenuFor(player, vendor.greetingText, creature->GetGUID());
+
+        uint32 greeting = GreetingFor(player, vendor);
+        PushText(player, greeting, RankTitleName(player, std::max<uint32>(rank, 1)));
+        SendGossipMenuFor(player, greeting, creature->GetGUID());
     }
 
     // A page of text with only Back, which leads to backAction (the greeting unless given).
@@ -708,42 +782,73 @@ namespace TofuBuffVendor
     }
 #endif
 
-    // Rank title R for the buyer's team; any higher rank title of either faction also passes.
-    bool HasRank(Player* player, uint32 rank)
+    // Opens a list with only the items the player's rank unlocks: WorldSession::SendListInventory for these lists (no stock limits, conditions, or faction discount), leaving out the locked items. The slot numbers stay those of the full list, which Player::BuyItemFromVendorSlot checks.
+    void SendUnlockedItems(Player* player, Creature* creature, State const& state, Slot const& slot, uint32 rank)
     {
-        for (uint32 r = rank; r <= MAX_RANK; ++r)
-            for (uint32 id : { r, r + MAX_RANK })
-                if (CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(id))
-                    if (player->HasTitle(title))
-                        return true;
-        return false;
-    }
+        WorldSession* session = player->GetSession();
+        uint32 key = slot.listKey;
+        sScriptMgr->OnPlayerSendListInventory(player, creature->GetGUID(), key);
 
-    std::string RankTitleName(Player* player, uint32 rank)
-    {
-        uint32 id = player->GetTeamId() == TEAM_HORDE ? rank + MAX_RANK : rank;
-        CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(id);
-        if (!title)
-            return "rank " + std::to_string(rank);
-        LocaleConstant locale = player->GetSession()->GetSessionDbcLocale();
-        char const* name = player->getGender() == GENDER_FEMALE ? title->nameFemale[locale] : title->nameMale[locale];
-        if (!name || !*name)
-            name = title->nameMale[LOCALE_enUS];
-        std::string text(name ? name : "");
-        // CharTitles names hold a "%s" for the character name ("Private %s").
-        std::size_t pos = text.find("%s");
-        if (pos != std::string::npos)
-            text.erase(pos, 2);
-        return Trim(text) + " (rank " + std::to_string(rank) + ")";
+        Creature* vendor = player->GetNPCIfCanInteractWith(creature->GetGUID(), UNIT_NPC_FLAG_VENDOR);
+        VendorItemData const* list = sObjectMgr->GetNpcVendorItemList(slot.listKey);
+        if (!vendor || !list)
+        {
+            player->SendSellError(SELL_ERR_CANT_FIND_VENDOR, nullptr, ObjectGuid::Empty, 0);
+            return;
+        }
+
+        if (player->HasUnitState(UNIT_STATE_DIED))
+            player->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
+
+        vendor->PauseMovementForInteraction();
+        session->SetCurrentVendor(slot.listKey);
+
+        WorldPacket data(SMSG_LIST_INVENTORY, 8 + 1 + list->GetItemCount() * 8 * 4);
+        data << vendor->GetGUID();
+        std::size_t countPos = data.wpos();
+        uint8 count = 0;
+        data << count;
+
+        for (uint32 i = 0; i < list->GetItemCount(); ++i)
+        {
+            VendorItem const* item = list->GetItem(i);
+            ItemTemplate const* proto = item ? sObjectMgr->GetItemTemplate(item->item) : nullptr;
+            if (!proto)
+                continue;
+
+            auto it = state.ranks.find({ slot.listKey, item->item });
+            if (it != state.ranks.end() && it->second > rank)
+                continue;
+
+            // As the core: another class's Bind on Pickup items are not listed.
+            if (!(proto->AllowableClass & player->getClassMask()) && proto->Bonding == BIND_WHEN_PICKED_UP && !player->IsGameMaster())
+                continue;
+
+            // As the core: nor are the other faction's.
+            if (!player->IsGameMaster() && proto->HasFlag2(player->GetTeamId() == TEAM_ALLIANCE ? ITEM_FLAG2_FACTION_HORDE : ITEM_FLAG2_FACTION_ALLIANCE))
+                continue;
+
+            data << uint32(i + 1);                     // the client counts slots from 1
+            data << uint32(item->item);
+            data << uint32(proto->DisplayInfoID);
+            data << int32(-1);                         // unlimited stock
+            data << uint32(item->IsGoldRequired(proto) ? proto->BuyPrice : 0);
+            data << uint32(proto->MaxDurability);
+            data << uint32(proto->BuyCount);
+            data << uint32(item->ExtendedCost);
+            ++count;
+        }
+
+        if (count)
+            data.put<uint8>(countPos, count);
+        else
+            data << uint8(0);                          // "Vendor has no inventory"
+        session->SendPacket(&data);
     }
 
     // Called from the PlayerScript hook; item = 0 cancels the purchase.
     void CheckPurchase(Player* player, ObjectGuid vendorGuid, uint32& item)
     {
-        // A GM with .gm on buys anything, whatever rank titles they hold (Chris, 2026-12-21).
-        if (player->IsGameMaster())
-            return;
-
         uint32 key = player->GetSession()->GetCurrentVendor();
         if (!IsListKey(key))
             return;
@@ -753,12 +858,12 @@ namespace TofuBuffVendor
             return;
 
         auto it = state->ranks.find({ key, item });
-        if (it == state->ranks.end() || !it->second || HasRank(player, it->second))
+        if (it == state->ranks.end() || it->second <= UnlockedRank(player))
             return;
 
         Creature* vendor = player->GetMap()->GetCreature(vendorGuid);
         player->SendBuyError(BUY_ERR_RANK_REQUIRE, vendor, item, 0);
-        ChatHandler(player->GetSession()).PSendSysMessage("{} sells this only to holders of the {} title or a higher rank.", vendor ? vendor->GetName() : "This vendor", RankTitleName(player, it->second));
+        ChatHandler(player->GetSession()).PSendSysMessage("{} sells this only to holders of the {} (rank {}) title or a higher rank.", vendor ? vendor->GetName() : "This vendor", RankTitleName(player, it->second), it->second);
         item = 0;
     }
 }
@@ -866,9 +971,10 @@ public:
 
         CloseGossipMenuFor(player);
 
+        uint32 rank = UnlockedRank(player);
         for (Slot const& slot : state->slots)
         {
-            if (slot.number != action || slot.shelf != vendor->shelf)
+            if (slot.number != action || slot.shelf != vendor->shelf || slot.lowestRank > rank)
                 continue;
 
             if (!sObjectMgr->GetNpcVendorItemList(slot.listKey))
@@ -877,7 +983,10 @@ public:
                 return true;
             }
 
-            player->GetSession()->SendListInventory(creature->GetGUID(), slot.listKey);
+            if (rank >= slot.highestRank)
+                player->GetSession()->SendListInventory(creature->GetGUID(), slot.listKey);
+            else
+                SendUnlockedItems(player, creature, *state, slot, rank);
             return true;
         }
 

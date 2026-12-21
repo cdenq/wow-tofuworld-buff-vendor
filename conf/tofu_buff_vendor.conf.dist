@@ -11,7 +11,7 @@
 #   price h<points>: honor. Honor = points x GoldPerPoint (x EnchantMultiplier) x HonorPerGold, sold at the stock honor-only ItemExtendedCost amount nearest by ratio: 1, 5, 8, 12, 100, 200, 300, 400, 500, 700, 1000, 1250, 1600, 2400, 2500, 3000, 5000, 6000, 8000, 10000, and more (ItemExtendedCost.dbc).
 #   price 0 or left out: the item's database BuyPrice in gold (0 for every Buffian item). price N in plain digits: exactly N honor; an amount with no stock entry is logged and the item skipped.
 #   Price and rank are independent: a cheap item can need a high rank.
-#   rank R (1 to 14): the vendor refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title. A GM with .gm on is never refused. The item stays visible.
+#   rank R (1 to 14): the item is hidden, and its purchase refused, unless the player knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title. A list with nothing unlocked is not in the menu. A GM with .gm on sees and buys everything.
 # Unknown item IDs are logged and skipped. The Forever Journal reads the ranks through TofuBuffVendorRanks.h for its rank ladder and tooltips.
 #
 # Convention: one slot per buff group that cannot stack (only one buff of the group can be active at a time), plus one slot for buffs that stack with everything. Pyria's slots are one per equipment slot; a scroll may be in more than one. The item table (prices, ranks, sources) is in the project doc claude/modules/mod-tofu-buff-vendor.md.
@@ -44,132 +44,132 @@ TofuBuffVendor.HonorPerGold = 10
 TofuBuffVendor.EnchantMultiplier = 3
 
 #    TofuBuffVendor.RankText1 to TofuBuffVendor.RankText14
-#        Description: What each vanilla PvP rank unlocks at the three vendors, in a few words, shown by the Forever Journal's rank ladder (read through TofuBuffVendorRanks.h). Keep it in step with the rank tokens of the slots below. Empty: nothing (RankText14 stays empty until Smuggled Charged Crystal Focus, tier 7, is sold).
+#        Description: What each vanilla PvP rank unlocks at the three vendors, in a few words, shown by the Forever Journal's rank ladder (read through TofuBuffVendorRanks.h). Keep it in step with the rank tokens of the slots below. At most 120 characters. Empty: nothing.
 
-TofuBuffVendor.RankText1 = ""
-TofuBuffVendor.RankText2 = "Weapon enhancements, Pocket Amplify Magic, and Pocket Dampen Magic"
-TofuBuffVendor.RankText3 = "Bandages and Engineering consumables"
-TofuBuffVendor.RankText4 = "Scrolls and runes"
-TofuBuffVendor.RankText5 = "Well Fed food and drink"
-TofuBuffVendor.RankText6 = "Potions, Guardian Elixirs, and Battle Elixirs"
-TofuBuffVendor.RankText7 = "Pocket Raid Party"
-TofuBuffVendor.RankText8 = "World goods and Pocket Fear Ward"
-TofuBuffVendor.RankText9 = "Smuggled tier 1"
-TofuBuffVendor.RankText10 = "Smuggled tier 2"
-TofuBuffVendor.RankText11 = "Smuggled tier 3"
-TofuBuffVendor.RankText12 = "Smuggled tier 4"
-TofuBuffVendor.RankText13 = "Smuggled tier 5"
-TofuBuffVendor.RankText14 = ""
+TofuBuffVendor.RankText1 = "Scrolls, Weapon Enhancements, and Mageweave Bandage"
+TofuBuffVendor.RankText2 = "Engineering Consumables and Bracers scrolls"
+TofuBuffVendor.RankText3 = "Potions and Cloak scrolls"
+TofuBuffVendor.RankText4 = "Guardian Elixirs, Battle Elixirs, and Gloves scrolls"
+TofuBuffVendor.RankText5 = "Well Fed (gold) and Pants & Boots scrolls"
+TofuBuffVendor.RankText6 = "Runes (gold), Pocket Amplify Magic, Pocket Dampen Magic, and Shield & Ranged scrolls"
+TofuBuffVendor.RankText7 = "Well Fed (honor), Chest scrolls, and Chest (Inferno Robe) scrolls"
+TofuBuffVendor.RankText8 = "Runes (honor), 2H Weapon scrolls, and 1H Weapon scrolls"
+TofuBuffVendor.RankText9 = "Pocket Raid Party"
+TofuBuffVendor.RankText10 = "World Goods (gold)"
+TofuBuffVendor.RankText11 = "Stacking Buffs"
+TofuBuffVendor.RankText12 = "Perfumes and Pocket Fear Ward"
+TofuBuffVendor.RankText13 = "Lovely Cards"
+TofuBuffVendor.RankText14 = "World Goods (honor)"
 
 #    TofuBuffVendor.Slot1
 #        Description: Scrolls (one scroll at a time, SPELL_SPECIFIC_SCROLL and spell group 1087): copies of Scroll of Agility II, Strength II, Protection II, Spirit II.
 
-TofuBuffVendor.Slot1 = "Buffs|Scrolls|900154:g4:4 900155:g4:4 900156:g1.6:4 900157:g1:4"
+TofuBuffVendor.Slot1 = "Buffs|Scrolls|900154:g4:1 900155:g4:1 900156:g1.6:1 900157:g1:1"
 
 #    TofuBuffVendor.Slot2
 #        Description: Battle Elixirs (spell group 1): copies of Elixir of Lesser Agility, Giant Growth, Minor Accuracy, Firepower.
 
-TofuBuffVendor.Slot2 = "Buffs|Battle Elixirs|900158:g6.4:6 900159:g6.4:6 900160:g6:6 900161:g4:6"
+TofuBuffVendor.Slot2 = "Buffs|Battle Elixirs|900158:g6.4:4 900159:g6.4:4 900160:g6:4 900161:g4:4"
 
 #    TofuBuffVendor.Slot3
 #        Description: Guardian Elixirs (spell group 2): Smuggled Goldenmist Special Brew; copies of Strong Troll's Blood Elixir, Elixir of Defense, Elixir of Wisdom, Minor Magic Resistance Potion.
 
-TofuBuffVendor.Slot3 = "Buffs|Guardian Elixirs|900108:h7:10 900162:g15:6 900163:g2.3:6 900164:g2.4:6 900165:g15:6"
+TofuBuffVendor.Slot3 = "Buffs|Guardian Elixirs|900108:h7:4 900162:g15:4 900163:g2.3:4 900164:g2.4:4 900165:g15:4"
 
 #    TofuBuffVendor.Slot4
 #        Description: Well Fed (spell group 1001): copies of Halaani Whiskey and Smoked Sagefish; Smuggled Stormstout, Raptor Punch, and the five Pilgrim's Bounty dishes (Slow-Roasted Turkey, Spice Bread Stuffing, Pumpkin Pie, Cranberry Chutney, Candied Sweet Potato).
 
-TofuBuffVendor.Slot4 = "Buffs|Well Fed|900166:g20:5 900167:g2.4:5 900112:h2.6:9 900190:h1.6:9 900220:h25.6:12 900221:h20.6:12 900222:h16.8:11 900223:h25.2:12 900224:h21:12"
+TofuBuffVendor.Slot4 = "Buffs|Well Fed|900166:g20:5 900167:g2.4:5 900112:h2.6:7 900190:h1.6:7 900220:h25.6:7 900221:h20.6:7 900222:h16.8:7 900223:h25.2:7 900224:h21:7"
 
 #    TofuBuffVendor.Slot5
 #        Description: Perfumes (spell group 1114): Smuggled Enchantress, VICTORY, and Forever perfumes.
 
-TofuBuffVendor.Slot5 = "Buffs|Perfumes|900191:h31.5:12 900192:h30:12 900193:h5:10"
+TofuBuffVendor.Slot5 = "Buffs|Perfumes|900191:h31.5:12 900192:h30:12 900193:h5:12"
 
 #    TofuBuffVendor.Slot6
 #        Description: Lovely Cards (item cooldown category 27): Smuggled Lovely Ironforge (Stamina), Darnassus (Agility), Stormwind (Intellect), and Exodar (Spirit) cards, +10 each.
 
-TofuBuffVendor.Slot6 = "Buffs|Lovely Cards|900194:h10:11 900195:h8:10 900196:h4:9 900197:h2:9"
+TofuBuffVendor.Slot6 = "Buffs|Lovely Cards|900194:h10:13 900195:h8:13 900196:h4:13 900197:h2:13"
 
 #    TofuBuffVendor.Slot7
 #        Description: Weapon Enhancements: copies of Heavy Sharpening Stone, Heavy Weightstone, Minor Wizard Oil.
 
-TofuBuffVendor.Slot7 = "Buffs|Weapon Enhancements|900168:g8:2 900169:g8:2 900170:g5.6:2"
+TofuBuffVendor.Slot7 = "Buffs|Weapon Enhancements|900168:g8:1 900169:g8:1 900170:g5.6:1"
 
 #    TofuBuffVendor.Slot8
 #        Description: Class Buffs: Pocket Raid Party, Pocket Amplify Magic, Pocket Dampen Magic, Pocket Fear Ward.
 
-TofuBuffVendor.Slot8 = "Buffs|Class Buffs|900226:g90:7 900227:g3:2 900228:g10:2 900229:g15:8"
+TofuBuffVendor.Slot8 = "Buffs|Class Buffs|900226:g90:9 900227:g3:6 900228:g10:6 900229:g15:12"
 
 #    TofuBuffVendor.Slot9
 #        Description: Stacking Buffs (stack with everything above): Smuggled Crystals of Vitality, Insight, Ferocity; Midsummer Toasted Smorc, Sausage, Fire-toasted Bun, Elderberry Pie; Toasting Goblet; Mistletoe; Lesser, regular, and Greater Mark of the Dawn; Hallow's End candies (Pyroblast Cinnamon Ball, G.N.E.R.D.S., Soothing Spearmint Candy, Chewy Fel Taffy); Oil of Olaf; Bogling Root; Bloodthistle; Iron Boot Flask.
 
-TofuBuffVendor.Slot9 = "Buffs|Stacking Buffs|900109:h5:10 900110:h2:9 900111:h4:9 900198:h30.8:12 900199:h15:11 900200:h6.6:10 900201:h5:10 900202:h20:12 900203:h4:9 900204:h3:9 900205:h7:10 900206:h11:11 900207:h5:10 900208:h1.25:9 900209:h3:9 900210:h3:9 900211:h0.75:9 900212:h2:9 900213:h6:10 900214:h45:13"
+TofuBuffVendor.Slot9 = "Buffs|Stacking Buffs|900109:h5:11 900110:h2:11 900111:h4:11 900198:h30.8:11 900199:h15:11 900200:h6.6:11 900201:h5:11 900202:h20:11 900203:h4:11 900204:h3:11 900205:h7:11 900206:h11:11 900207:h5:11 900208:h1.25:11 900209:h3:11 900210:h3:11 900211:h0.75:11 900212:h2:11 900213:h6:11 900214:h45:11"
 
 #    TofuBuffVendor.Slot10
 #        Description: Potions (cooldown category 4): copies of Healing, Lesser Mana, Minor Rejuvenation, Rage, Swiftness, Shadow Protection, Holy Protection Potion.
 
-TofuBuffVendor.Slot10 = "Consumables|Potions|900171:g32:6 900172:g16:6 900173:g15:6 900174:g10:6 900175:g25:6 900176:g30:6 900177:g12:6"
+TofuBuffVendor.Slot10 = "Consumables|Potions|900171:g32:3 900172:g16:3 900173:g15:3 900174:g10:3 900175:g25:3 900176:g30:3 900177:g12:3"
 
 #    TofuBuffVendor.Slot11
 #        Description: Runes (cooldown category 1153): copies of Demonic Rune, Thistle Tea, Heavy Stone Statue, Chipped Power Core; Smuggled Fishliver Oil and Battle Standard.
 
-TofuBuffVendor.Slot11 = "Consumables|Runes|900178:g20:4 900179:g15:4 900180:g20:4 900181:g9:4 900215:h20:12 900216:h40:13"
+TofuBuffVendor.Slot11 = "Consumables|Runes|900178:g20:6 900179:g15:6 900180:g20:6 900181:g9:6 900215:h20:8 900216:h40:8"
 
 #    TofuBuffVendor.Slot12
 #        Description: Engineering Consumables (cooldown category 24): copies of Big Bronze Bomb, Heavy Dynamite, Explosive Sheep (they keep the stock Engineering skill requirement).
 
-TofuBuffVendor.Slot12 = "Consumables|Engineering Consumables|900182:g22:3 900183:g15:3 900184:g16:3"
+TofuBuffVendor.Slot12 = "Consumables|Engineering Consumables|900182:g22:2 900183:g15:2 900184:g16:2"
 
 #    TofuBuffVendor.Slot13
 #        Description: World Goods: copies of Magic Dust, Glowing Cat Figurine, Potion of Curing, Mageweave Bandage, Flame Deflector; Smuggled Bag of Marbles, Really Sticky Glue, Faintly Glowing Skull, Severed Voodoo Claw, Tricky Treat, Glowing Wax Stick, Cinder Bracers.
 
-TofuBuffVendor.Slot13 = "Consumables|World Goods|900185:g30:8 900186:g50:8 900187:g8:8 900188:g30:3 900189:g20:8 900114:h12:11 900115:h25:12 900117:h20:12 900118:h8:10 900217:h4:9 900218:h10:11 900219:h45:13"
+TofuBuffVendor.Slot13 = "Consumables|World Goods|900185:g30:10 900186:g50:10 900187:g8:10 900188:g30:1 900189:g20:10 900114:h12:14 900115:h25:14 900117:h20:14 900118:h8:14 900217:h4:14 900218:h10:14 900219:h45:14"
 
 #    TofuBuffVendor.Slot14
 #        Description: Enchant scrolls for any chest: +100 health, +4 all stats, +100 mana.
 
-TofuBuffVendor.Slot14 = "Enhancements|Chest|900230:g10 900231:g12.8 900232:g2.7"
+TofuBuffVendor.Slot14 = "Enhancements|Chest|900230:g10:7 900231:g12.8:7 900232:g2.7:7"
 
 #    TofuBuffVendor.Slot15
 #        Description: Enchant scrolls for Inferno Robe 2231, the one chest at 19 that takes Burning Crusade enchants: +150 health, +6 all stats, +15 resilience rating, 7 mana per 5 sec, +15 Spirit, +16 defense rating, and the +100 mana scroll of Slot14.
 
-TofuBuffVendor.Slot15 = "Enhancements|Chest (Inferno Robe)|900233:g15 900234:g19.2 900235:g15 900236:g4.2 900237:g3 900238:g4 900232:g2.7"
+TofuBuffVendor.Slot15 = "Enhancements|Chest (Inferno Robe)|900233:g15:7 900234:g19.2:7 900235:g15:7 900236:g4.2:7 900237:g3:7 900238:g4:7 900232:g2.7:7"
 
 #    TofuBuffVendor.Slot16
 #        Description: Enchant scrolls: +12 dodge rating, +70 armor, +5 all resistances, +3 Agility, Stealth, +15 Nature, +15 Fire, +10 Shadow resistance.
 
-TofuBuffVendor.Slot16 = "Enhancements|Cloak|900239:g6 900240:g1.05 900241:g2 900242:g2.4 900243:g2 900244:g1.5 900245:g1.5 900246:g1"
+TofuBuffVendor.Slot16 = "Enhancements|Cloak|900239:g6:3 900240:g1.05:3 900241:g2:3 900242:g2.4:3 900243:g2:3 900244:g1.5:3 900245:g1.5:3 900246:g1:3"
 
 #    TofuBuffVendor.Slot17
 #        Description: Enchant scrolls: +9 Stamina, +9 Strength, +15 spell power, +7 Intellect, +9 Spirit, 5 mana per 5 sec, +5 defense rating.
 
-TofuBuffVendor.Slot17 = "Enhancements|Bracers|900247:g9 900248:g7.2 900249:g10.5 900250:g2.8 900251:g1.8 900252:g3 900253:g1.25"
+TofuBuffVendor.Slot17 = "Enhancements|Bracers|900247:g9:2 900248:g7.2:2 900249:g10.5:2 900250:g2.8:2 900251:g1.8:2 900252:g3:2 900253:g1.25:2"
 
 #    TofuBuffVendor.Slot18
 #        Description: Enchant scrolls: +15 Agility, +20 Shadow, +20 Frost, +20 Fire, +16 spell power, +10 haste rating, +7 Strength.
 
-TofuBuffVendor.Slot18 = "Enhancements|Gloves|900254:g12 900255:g8 900256:g8 900257:g8 900258:g11.2 900259:g5 900260:g5.6"
+TofuBuffVendor.Slot18 = "Enhancements|Gloves|900254:g12:4 900255:g8:4 900256:g8:4 900257:g8:4 900258:g11.2:4 900259:g5:4 900260:g5.6:4"
 
 #    TofuBuffVendor.Slot19
 #        Description: Enchant scrolls: legs +24 armor (Heavy Armor); feet Minor Speed, +7 Stamina, +7 Agility, +5 hit rating, +5 Spirit.
 
-TofuBuffVendor.Slot19 = "Enhancements|Pants & Boots|900261:g0.36 900262:g16 900263:g7 900264:g5.6 900265:g3 900266:g1"
+TofuBuffVendor.Slot19 = "Enhancements|Pants & Boots|900261:g0.36:5 900262:g16:5 900263:g7:5 900264:g5.6:5 900265:g3:5 900266:g1:5"
 
 #    TofuBuffVendor.Slot20
 #        Description: Enchant scrolls for any melee weapon: +30 spell power, +22 Intellect, +20 Spirit, +15 Agility, +15 Strength, +5 damage, Crusader, Fiery Weapon, Lifestealing, Icy Chill, Unholy Weapon, Steel Weapon Chain.
 
-TofuBuffVendor.Slot20 = "Enhancements|1H Weapon|900267:g21 900268:g8.8 900269:g4 900270:g12 900271:g12 900272:g10 900273:g22 900274:g8 900275:g8 900276:g8 900277:g8 900278:g3"
+TofuBuffVendor.Slot20 = "Enhancements|1H Weapon|900267:g21:8 900268:g8.8:8 900269:g4:8 900270:g12:8 900271:g12:8 900272:g10:8 900273:g22:8 900274:g8:8 900275:g8:8 900276:g8:8 900277:g8:8 900278:g3:8"
 
 #    TofuBuffVendor.Slot21
 #        Description: Enchant scrolls: shield +7 Stamina, Felsteel Shield Spike, +10 block rating, 4 health and mana per 5 sec, +30 armor, +7 Spirit, +8 Frost resistance; bow, gun, or crossbow +2 damage (Standard Scope).
 
-TofuBuffVendor.Slot21 = "Enhancements|Shield & Ranged|900282:g7 900283:g5 900284:g2 900285:g8.4 900286:g0.45 900287:g1.4 900288:g0.8 900289:g3"
+TofuBuffVendor.Slot21 = "Enhancements|Shield & Ranged|900282:g7:6 900283:g5:6 900284:g2:6 900285:g8.4:6 900286:g0.45:6 900287:g1.4:6 900288:g0.8:6 900289:g3:6"
 
 #    TofuBuffVendor.Slot22
 #        Description: Enchant scrolls: two-hand only +25 Agility, +9 damage, Iron Counterweight (not staves); then the scrolls of Slot20 that also fit a two-hander, without +15 Agility and +5 damage.
 
-TofuBuffVendor.Slot22 = "Enhancements|2H Weapon|900279:g20 900280:g10.8 900281:g10 900267:g21 900268:g8.8 900269:g4 900271:g12 900273:g22 900274:g8 900275:g8 900276:g8 900277:g8 900278:g3"
+TofuBuffVendor.Slot22 = "Enhancements|2H Weapon|900279:g20:8 900280:g10.8:8 900281:g10:8 900267:g21:8 900268:g8.8:8 900269:g4:8 900271:g12:8 900273:g22:8 900274:g8:8 900275:g8:8 900276:g8:8 900277:g8:8 900278:g3:8"
 
 #    TofuBuffVendor.Slot23 to TofuBuffVendor.Slot28
 #        Description: Free slots, same format.
