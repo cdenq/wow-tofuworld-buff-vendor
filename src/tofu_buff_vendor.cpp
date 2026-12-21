@@ -9,6 +9,7 @@
  * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20) and 900093 (Slot21) to 900100 (Slot28), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
  * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
  * .reload npc_vendor clears the whole vendor cache (ObjectMgr::LoadVendors); OnUpdate notices the missing lists within a second and builds them again.
+ * A GM with .gm on (Player::IsGameMaster) passes the rank gate.
  * TofuBuffVendor.RankText1 to RankText14 hold what each vanilla rank unlocks; with the (item, rank) pairs they are exposed to other modules through TofuBuffVendorRanks.h (the Forever Journal's PvP tab).
  * Faction 35 gives no reputation discount.
  */
@@ -547,6 +548,10 @@ namespace TofuBuffVendor
     // Called from the PlayerScript hook; item = 0 cancels the purchase.
     void CheckPurchase(Player* player, ObjectGuid vendorGuid, uint32& item)
     {
+        // A GM with .gm on buys anything, whatever rank titles they hold (Chris, 2026-12-21).
+        if (player->IsGameMaster())
+            return;
+
         uint32 key = player->GetSession()->GetCurrentVendor();
         if (!IsListKey(key))
             return;
