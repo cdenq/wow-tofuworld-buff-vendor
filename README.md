@@ -2,7 +2,7 @@
 
 Tofu Worldview module, deployed as `mod-tofu-buff-vendor` (loader `Addmod_tofu_buff_vendorScripts`). Built for the mod-playerbots fork of AzerothCore (branch Playerbot); it has no mod-playerbots dependency.
 
-Three config-driven multivendors for the level-19 battleground bracket: Perrin Gravecamp <Twink Buffs> (creature 900044), Victor Flagg <Twink Consumables> (900091), and Pyria Dawnduel <Twink Enhancements> (900092, no items yet). Each greeting shows that NPC's vendor lists (one per family of buffs that cannot stack), "Evaluate my path in the nineteen bracket." (the path advisor of mod-racial-trait-swap, left out when that module is not built), and "What's the 19 twink bracket?". Prices are gold or honor, and every item can need a vanilla PvP rank title.
+Three config-driven multivendors for the level-19 battleground bracket and its guide: Perrin Gravecamp <Twink Buffs> (creature 900044), Victor Flagg <Twink Consumables> (900091), Pyria Dawnduel <Twink Enhancements> (900092, enchant scrolls), and Gorrin Holdfast <Twink Info> (900101, sells nothing). Each vendor's greeting shows that NPC's vendor lists (one per family of buffs that cannot stack, or per equipment slot). Gorrin's greeting shows "Evaluate my path in the 19 bracket." (the path advisor of mod-racial-trait-swap, left out when that module is not built) and "What's the 19 twink bracket?". Prices are gold or honor, and every item can need a vanilla PvP rank title. Every page's text is sent to the client before its menu, so text edits need no Cache clear.
 
 ## How it works
 
@@ -19,10 +19,10 @@ Three config-driven multivendors for the level-19 battleground bracket: Perrin G
 
 - `src/tofu_buff_vendor.cpp` (conf, menus, vendor lists, rank gate), `src/TofuBuffVendorRanks.h` (rank data for other modules), `src/tofu_buff_vendor_twink_items.cpp` (item scripts, Cinder Elemental script), `src/tofu_buff_vendor_loader.cpp`
 - `conf/tofu_buff_vendor.conf.dist`: the full layout (13 lists).
-- `data/sql/db-world/updates/tofu_buff_vendor_2026_11_22_00_buffian.sql`: the three NPCs and their texts. Re-runnable. No spawns: place with `.npc add <entry>`.
+- `data/sql/db-world/updates/tofu_buff_vendor_2026_11_22_00_buffian.sql`: the four NPCs and their texts. Re-runnable. No spawns: they are pinned in the internal repo's `tofu_2026_11_23_05_gm_island_spawns`.
 - `sql-revert/db-world/revert_tofu_buff_vendor_2026_11_22_00_buffian.sql`: hand revert, run only after removing the module.
 
-IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creatures 900044, 900091, and 900092, list keys 900045 to 900064 and 900093 to 900100 (no table rows; never use them for `npc_vendor`), npc_text 900067 and 900205 to 900212. Displays 900000 and 900001 (solid copies of 29795 and 29796) and the items and spells are registered to the internal file.
+IDs are registered in `registry/ids.tsv` of wow-tofuworld-internal: creatures 900044, 900091, 900092, and 900101, npc_text 900067, 900207, 900210, and 900213 to 900215, list keys 900045 to 900064 and 900093 to 900100 (no table rows; never use them for `npc_vendor`), npc_text 900067 and 900205 to 900212. Displays 900000 and 900001 (solid copies of 29795 and 29796) and the items and spells are registered to the internal file.
 
 ## Install
 

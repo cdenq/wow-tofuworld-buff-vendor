@@ -1,9 +1,10 @@
 /*
  * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor)
  *
- * The level-19 bracket's three vendors, one script (ScriptName npc_tofu_buff_vendor): Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092.
+ * The level-19 bracket's three vendors and its guide, one script (ScriptName npc_tofu_buff_vendor): Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, Pyria Dawnduel <Twink Enhancements> 900092, and Gorrin Holdfast <Twink Info> 900101, who sells nothing.
  * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot28 each hold one vendor list, "Shelf|Menu label|tokens". The shelf picks the NPC that sells it: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria).
- * An NPC's greeting shows its lists in slot number order, then "Evaluate my path in the nineteen bracket." (TofuPathAdvisor of mod-racial-trait-swap, left out when that module is not built) and "What's the 19 twink bracket?". Clicking a list opens it in that NPC's own vendor window.
+ * A vendor's greeting shows its lists in slot number order; clicking one opens it in that NPC's own vendor window. Gorrin's greeting shows "Evaluate my path in the 19 bracket." (TofuPathAdvisor of mod-racial-trait-swap, left out when that module is not built) and "What's the 19 twink bracket?".
+ * Every page's npc_text is sent to the client (SMSG_NPC_TEXT_UPDATE) right before its menu, which overwrites the client's cached copy, so a text edit shows without anyone deleting Cache.
  * A token is "item", "item:honor", or "item:honor:rank". honor 0 (or none) sells the item for its item_template BuyPrice in gold; honor N sells it for N honor points through the stock honor-only ItemExtendedCost with exactly that amount (looked up in ItemExtendedCost.dbc; an amount with no such entry is logged and the item skipped). rank R (1 to 14) refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept.
  * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20) and 900093 (Slot21) to 900100 (Slot28), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
  * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
@@ -24,6 +25,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
 #include "TofuBuffVendorRanks.h"
+#include "WorldPacket.h"
 #include "PlayerScript.h"
 #include "WorldScript.h"
 #include "WorldSession.h"
@@ -76,7 +78,7 @@ namespace TofuBuffVendor
     static_assert(ListKey(20) == 900064 && ListKey(21) == 900093 && ListKey(28) == 900100, "slot list keys must match registry/ids.tsv");
     static_assert(!IsListKey(900065) && !IsListKey(900092) && !IsListKey(900101), "slot list keys must not reach other NPCs");
 
-    // One NPC: the conf shelf it sells and its pages (npc_text rows from the module SQL).
+    // One NPC: the conf shelf it sells ("" for none) and its pages (npc_text rows from the module SQL; 0 for a page it does not offer).
     struct Vendor
     {
         uint32 entry;
@@ -88,9 +90,10 @@ namespace TofuBuffVendor
 
     constexpr Vendor VENDORS[] =
     {
-        { 900044, "Buffs", 900067, 900205, 900206 }, // Perrin Gravecamp
-        { 900091, "Consumables", 900207, 900208, 900209 }, // Victor Flagg
-        { 900092, "Enhancements", 900210, 900211, 900212 }, // Pyria Dawnduel
+        { 900044, "Buffs", 900067, 0, 0 }, // Perrin Gravecamp
+        { 900091, "Consumables", 900207, 0, 0 }, // Victor Flagg
+        { 900092, "Enhancements", 900210, 0, 0 }, // Pyria Dawnduel
+        { 900101, "", 900213, 900214, 900215 }, // Gorrin Holdfast <Twink Info>: no shelf, the evaluation and the bracket page
     };
 
     Vendor const* FindVendor(uint32 entry)
@@ -103,7 +106,7 @@ namespace TofuBuffVendor
 
     bool IsShelf(std::string const& name)
     {
-        return std::any_of(std::begin(VENDORS), std::end(VENDORS), [&name](Vendor const& vendor) { return name == vendor.shelf; });
+        return !name.empty() && std::any_of(std::begin(VENDORS), std::end(VENDORS), [&name](Vendor const& vendor) { return name == vendor.shelf; });
     }
 
     // One conf token: an item and its price and rank gate.
@@ -450,7 +453,32 @@ namespace TofuBuffVendor
         }
     }
 
-    // The greeting: the NPC's lists in slot number order, the evaluation, and the bracket page.
+    // Sends one npc_text row to the client, as WorldSession::HandleNpcTextQueryOpcode does for a row with no BroadcastText or locale rows (these have neither), so the client's cached copy is replaced.
+    void PushText(Player* player, uint32 textId)
+    {
+        GossipText const* gossip = sObjectMgr->GetGossipText(textId);
+        if (!gossip)
+            return;
+
+        WorldPacket data(SMSG_NPC_TEXT_UPDATE, 100 + gossip->Options[0].Text_0.size() * 2);
+        data << textId;
+        for (uint8 i = 0; i < MAX_GOSSIP_TEXT_OPTIONS; ++i)
+        {
+            GossipTextOption const& option = gossip->Options[i];
+            data << option.Probability;
+            data << (option.Text_0.empty() ? option.Text_1 : option.Text_0);
+            data << (option.Text_1.empty() ? option.Text_0 : option.Text_1);
+            data << option.Language;
+            for (uint8 j = 0; j < MAX_GOSSIP_TEXT_EMOTES; ++j)
+            {
+                data << option.Emotes[j]._Delay;
+                data << option.Emotes[j]._Emote;
+            }
+        }
+        player->GetSession()->SendPacket(&data);
+    }
+
+    // The greeting: the NPC's lists in slot number order, then the evaluation and the bracket page when the NPC offers them.
     void SendMainMenu(Player* player, Creature* creature, State const& state, Vendor const& vendor)
     {
         ClearGossipMenuFor(player);
@@ -458,9 +486,12 @@ namespace TofuBuffVendor
             if (slot.shelf == vendor.shelf)
                 AddGossipItemFor(player, GOSSIP_ICON_VENDOR, slot.label, state.generation, slot.number);
 #ifdef TOFU_VENDOR_HAS_ADVISOR
-        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Evaluate my path in the nineteen bracket.", state.generation, ACTION_EVALUATE);
+        if (vendor.evaluationText)
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Evaluate my path in the 19 bracket.", state.generation, ACTION_EVALUATE);
 #endif
-        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the 19 twink bracket?", state.generation, ACTION_BRACKET);
+        if (vendor.bracketText)
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the 19 twink bracket?", state.generation, ACTION_BRACKET);
+        PushText(player, vendor.greetingText);
         SendGossipMenuFor(player, vendor.greetingText, creature->GetGUID());
     }
 
@@ -469,6 +500,7 @@ namespace TofuBuffVendor
     {
         ClearGossipMenuFor(player);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", state.generation, ACTION_BACK);
+        PushText(player, text);
         SendGossipMenuFor(player, text, creature->GetGUID());
     }
 
@@ -603,19 +635,22 @@ public:
             return true;
         }
 
-        if (action == ACTION_BRACKET)
+        if (action == ACTION_BRACKET && vendor->bracketText)
         {
             SendTextPage(player, creature, *state, vendor->bracketText);
             return true;
         }
 
 #ifdef TOFU_VENDOR_HAS_ADVISOR
-        if (action == ACTION_EVALUATE)
+        if (action == ACTION_EVALUATE && vendor->evaluationText)
         {
             if (player->GetLevel() > BRACKET_MAX_LEVEL)
                 SendTextPage(player, creature, *state, TEXT_BEYOND_BRACKET);
             else
+            {
+                PushText(player, vendor->evaluationText);
                 TofuPathAdvisor::ShowEvaluation(player, creature, TofuPathAdvisor::DOMAIN_PVP_19, VoiceOf(*vendor));
+            }
             return true;
         }
 #endif

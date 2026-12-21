@@ -3,7 +3,7 @@
 ###################################################################################################
 # wow-tofuworld-buff-vendor (mod-tofu-buff-vendor)
 #
-# Three vendors: Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092. Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
+# Three vendors: Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092. Gorrin Holdfast <Twink Info> 900101 uses the same switch but sells nothing. Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
 #
 # Slots: TofuBuffVendor.Slot1 to TofuBuffVendor.Slot28. Each value is "Shelf|Menu label|tokens". The shelf picks the NPC whose greeting lists the slot, in slot number order: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria). Any other shelf is logged and the slot ignored. A slot with no valid items is not shown, so empty slots can stay in the file. A slot holds at most 150 items.
 # Tokens are separated by spaces or commas and show in the vendor window in the order written. A token is "item", "item:honor", or "item:honor:rank":
@@ -18,7 +18,7 @@
 ###################################################################################################
 
 #    TofuBuffVendor.Enable
-#        Description: The three vendors' menus. 0 makes them show the core's default (empty) gossip.
+#        Description: The three vendors' menus and Gorrin Holdfast's. 0 makes them show the core's default (empty) gossip.
 #        Default:     0
 
 TofuBuffVendor.Enable = 0
