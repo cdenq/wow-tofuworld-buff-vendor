@@ -3,10 +3,10 @@
  *
  * The items themselves (item_template, item_dbc, spell_dbc copies) are built by the internal repo's tools/buffian-items/generate.py (sql/db_world/tofu_2026_12_20_04_buffian_items.sql); the full item table is in the project doc claude/modules/mod-tofu-buff-vendor.md.
  * ScriptName item_tofu_twink_consumable: usable anywhere at level 19 or below.
- * ScriptName item_tofu_twink_pvp_consumable: level 19 or below, and only against other players (Chris, 2026-12-17):
- *   - in a battleground or arena: any target;
- *   - in a duel (countdown or in progress): a targeted item only on the opponent or a unit the opponent owns or controls; an untargeted item freely;
- *   - elsewhere: a targeted item only on another player (or a unit a player owns or controls) the user may attack; an untargeted item only with the PvP or free-for-all PvP flag on.
+ * ScriptName item_tofu_twink_pvp_consumable: level 19 or below, and only for fights between players (Chris, 2026-12-21):
+ *   - never in a dungeon or raid (Map::IsDungeon; battlegrounds and arenas are not dungeons);
+ *   - a targeted item only on another player or a unit a player owns or controls (pet, totem, guardian); whether that player is an enemy, a duel opponent, or a friend is left to the spell's own target rules;
+ *   - an untargeted item anywhere else, with no PvP flag needed.
  *   An item is targeted when its use spell needs an explicit unit target (SpellInfo::NeedsExplicitUnitTarget).
  * Playerbots are Player objects, so they count as players.
  * Refused uses keep the item and its cooldown unused. The core calls ItemScript::OnUse from WorldSession::HandleUseItemOpcode after its own checks; returning true stops CastItemUseSpell, so the script sends an inventory error to clear the item's grey "in use" state in the client.
@@ -85,33 +85,18 @@ public:
         if (TooHigh(player, item))
             return true;
 
-        if (player->InBattleground() || player->InArena())
+        if (player->GetMap()->IsDungeon())
+            return Refuse(player, item, "This can't be used in dungeons or raids.");
+
+        if (!IsTargetedItem(item))
             return false;
 
-        bool targeted = IsTargetedItem(item);
         Unit* target = targets.GetUnitTarget();
         Player* targetPlayer = target ? target->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-
-        if (player->duel && (player->duel->State == DUEL_STATE_COUNTDOWN || player->duel->State == DUEL_STATE_IN_PROGRESS))
-        {
-            if (!targeted || (targetPlayer && targetPlayer == player->duel->Opponent))
-                return false;
-
-            return Refuse(player, item, "In a duel, this can only be used on your opponent.");
-        }
-
-        if (targeted)
-        {
-            if (targetPlayer && targetPlayer != player && player->IsValidAttackTarget(target))
-                return false;
-
-            return Refuse(player, item, "Outside battlegrounds, arenas, and duels, this can only be used on an enemy player.");
-        }
-
-        if (player->IsPvP() || player->IsFFAPvP())
+        if (targetPlayer && targetPlayer != player)
             return false;
 
-        return Refuse(player, item, "Outside battlegrounds, arenas, and duels, this needs your PvP flag on.");
+        return Refuse(player, item, "This can only be used on another player.");
     }
 };
 
