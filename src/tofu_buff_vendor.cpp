@@ -5,7 +5,10 @@
  * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot28 each hold one vendor list, "Shelf|Menu label|tokens". The shelf picks the NPC that sells it: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria).
  * A vendor's greeting shows its lists in slot number order; clicking one opens it in that NPC's own vendor window. Gorrin's greeting shows "Evaluate my path in the 19 bracket." (TofuPathAdvisor of mod-racial-trait-swap, left out when that module is not built) and "What's the 19 twink bracket?".
  * Every page's npc_text is sent to the client (SMSG_NPC_TEXT_UPDATE) right before its menu, which overwrites the client's cached copy, so a text edit shows without anyone deleting Cache.
- * A token is "item", "item:honor", or "item:honor:rank". honor 0 (or none) sells the item for its item_template BuyPrice in gold; honor N sells it for N honor points through the stock honor-only ItemExtendedCost with exactly that amount (looked up in ItemExtendedCost.dbc; an amount with no such entry is logged and the item skipped). rank R (1 to 14) refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept.
+ * A token is "item", "item:price", or "item:price:rank". The price is a score in points of the item's effect (Chris, 2026-12-21): "g<points>" sells for gold, "h<points>" for honor; "0" or none keeps the item_template BuyPrice in gold; plain digits N sell for exactly N honor.
+ * Gold: points x TofuBuffVendor.GoldPerPoint (x TofuBuffVendor.EnchantMultiplier when the item's use spell enchants an item permanently), at least 5g, whole gold below 20g and multiples of 5g from 20g; written into the item's in-memory ItemTemplate::BuyPrice (ObjectMgr::GetItemTemplateStoreFast), which the vendor list, the purchase, and the item query all read, so the database BuyPrice of these items is never used.
+ * Honor: the gold amount before rounding x TofuBuffVendor.HonorPerGold, sold through the stock honor-only ItemExtendedCost whose amount is nearest by ratio (ItemExtendedCost.dbc; no new client data). Plain-digit honor must match an entry exactly.
+ * rank R (1 to 14) refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept.
  * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20) and 900093 (Slot21) to 900100 (Slot28), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
  * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
  * .reload npc_vendor clears the whole vendor cache (ObjectMgr::LoadVendors); OnUpdate notices the missing lists within a second and builds them again.
@@ -25,6 +28,8 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "TofuBuffVendorRanks.h"
 #include "WorldPacket.h"
 #include "PlayerScript.h"
@@ -38,6 +43,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -138,8 +144,18 @@ namespace TofuBuffVendor
     struct RawItem
     {
         uint32 item = 0;
-        uint32 honor = 0;                              // 0: gold (BuyPrice)
+        char currency = 's';                           // 's': database BuyPrice, 'g': gold from points, 'h': honor from points, 'x': exactly honor
+        float points = 0.0f;                           // 'g' and 'h'
+        uint32 honor = 0;                              // 'x'
         uint32 rank = 0;                               // 0: no rank gate
+    };
+
+    // The price conf keys.
+    struct Rates
+    {
+        float goldPerPoint = 5.0f;
+        float honorPerGold = 10.0f;
+        float enchantMultiplier = 3.0f;
     };
 
     // One slot as written in the conf, before item validation.
@@ -176,6 +192,8 @@ namespace TofuBuffVendor
     std::vector<RawSlot> sPending;
     std::vector<std::string> sPendingRankText;
     std::vector<std::string> sAppliedRankText;
+    Rates sPendingRates;
+    Rates sAppliedRates;
     bool sDirty = false;
     std::vector<RawSlot> sApplied;                     // the raw slots of the last apply, kept for rebuilding after .reload npc_vendor
     uint32 sGeneration = 0;
@@ -201,7 +219,24 @@ namespace TofuBuffVendor
         return !t.empty() && t.size() <= 9 && std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; });
     }
 
-    // "item", "item:honor", or "item:honor:rank".
+    // "g4", "h25.6": a letter, then a positive decimal number.
+    bool ParsePoints(std::string const& t, float& out)
+    {
+        if (t.size() < 2 || t.size() > 10)
+            return false;
+        bool dot = false;
+        for (std::size_t i = 1; i < t.size(); ++i)
+        {
+            if (t[i] == '.' && !dot)
+                dot = true;
+            else if (t[i] < '0' || t[i] > '9')
+                return false;
+        }
+        out = std::stof(t.substr(1));
+        return out > 0.0f;
+    }
+
+    // "item", "item:price", or "item:price:rank"; price "0", "g<points>", "h<points>", or exact honor digits.
     bool ParseToken(uint32 number, std::string const& token, RawItem& out)
     {
         std::vector<std::string> parts;
@@ -215,14 +250,28 @@ namespace TofuBuffVendor
             start = colon + 1;
         }
 
-        if (parts.size() > 3 || !std::all_of(parts.begin(), parts.end(), AllDigits))
+        bool ok = parts.size() <= 3 && AllDigits(parts[0]) && (parts.size() < 3 || AllDigits(parts[2]));
+        if (ok && parts.size() > 1)
         {
-            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{}: '{}' is not item, item:honor, or item:honor:rank; skipped.", KEY_PREFIX, number, token);
+            std::string const& price = parts[1];
+            if (AllDigits(price))
+            {
+                out.honor = uint32(std::stoul(price));
+                out.currency = out.honor ? 'x' : 's';
+            }
+            else if ((price[0] == 'g' || price[0] == 'h') && ParsePoints(price, out.points))
+                out.currency = price[0];
+            else
+                ok = false;
+        }
+
+        if (!ok)
+        {
+            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{}: '{}' is not item, item:price, or item:price:rank (price 0, g<points>, h<points>, or exact honor); skipped.", KEY_PREFIX, number, token);
             return false;
         }
 
         out.item = uint32(std::stoul(parts[0]));
-        out.honor = parts.size() > 1 ? uint32(std::stoul(parts[1])) : 0;
         out.rank = parts.size() > 2 ? uint32(std::stoul(parts[2])) : 0;
 
         if (out.rank > MAX_RANK)
@@ -285,13 +334,17 @@ namespace TofuBuffVendor
         return slot;
     }
 
-    // The stock ItemExtendedCost entry that costs exactly this many honor points and nothing else, or 0.
-    uint32 FindHonorCost(uint32 honor)
+    // Every stock ItemExtendedCost entry that costs honor points and nothing else: honor amount -> lowest entry ID. World thread only.
+    std::map<uint32, uint32> const& HonorCosts()
     {
+        static std::map<uint32, uint32> costs;
+        if (!costs.empty())
+            return costs;
+
         for (uint32 i = 0; i < sItemExtendedCostStore.GetNumRows(); ++i)
         {
             ItemExtendedCostEntry const* cost = sItemExtendedCostStore.LookupEntry(i);
-            if (!cost || cost->reqhonorpoints != honor || cost->reqarenapoints || cost->reqarenaslot || cost->reqpersonalarenarating)
+            if (!cost || !cost->reqhonorpoints || cost->reqarenapoints || cost->reqarenaslot || cost->reqpersonalarenarating)
                 continue;
 
             bool items = false;
@@ -300,10 +353,64 @@ namespace TofuBuffVendor
                     items = true;
 
             if (!items)
-                return cost->ID;
+                costs.emplace(cost->reqhonorpoints, cost->ID);   // the store is read in ID order, so the first entry of an amount is kept
         }
 
-        return 0;
+        return costs;
+    }
+
+    // The honor-only entry that costs exactly this many honor points, or 0.
+    uint32 FindHonorCost(uint32 honor)
+    {
+        auto it = HonorCosts().find(honor);
+        return it == HonorCosts().end() ? 0 : it->second;
+    }
+
+    // The honor-only entry whose amount is nearest to honor by ratio (the higher one on a tie), and its amount.
+    std::pair<uint32, uint32> NearestHonorCost(float honor)
+    {
+        std::pair<uint32, uint32> best{ 0, 0 };
+        float bestRatio = 0.0f;
+        for (auto const& [amount, id] : HonorCosts())
+        {
+            float a = float(amount);
+            float ratio = a > honor ? a / honor : honor / a;
+            if (!best.first || ratio <= bestRatio)
+            {
+                best = { id, amount };
+                bestRatio = ratio;
+            }
+        }
+        return best;
+    }
+
+    // Gold from points, in copper: at least 5g, whole gold below 20g, multiples of 5g from 20g.
+    uint32 RoundGold(float gold)
+    {
+        float g = std::max(gold, 5.0f);
+        uint32 whole = g < 20.0f ? uint32(std::lround(g)) : uint32(5 * std::lround(g / 5.0f));
+        return whole * 10000;
+    }
+
+    // Whether the item's use spell enchants an item permanently (an enchant scroll, kit, chain, spike, or scope).
+    bool IsPermanentEnchant(ItemTemplate const* proto)
+    {
+        for (_Spell const& spell : proto->Spells)
+            if (spell.SpellId && spell.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
+                if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spell.SpellId))
+                    if (info->HasEffect(SPELL_EFFECT_ENCHANT_ITEM))
+                        return true;
+        return false;
+    }
+
+    // A positive conf number, or its default with a log line.
+    float ReadRate(char const* key, float def)
+    {
+        float v = sConfigMgr->GetOption<float>(key, def, false);
+        if (v > 0.0f)
+            return v;
+        LOG_ERROR("module", "mod-tofu-buff-vendor: {} must be above 0; using {}.", key, def);
+        return def;
     }
 
     void ReadConf()
@@ -323,10 +430,16 @@ namespace TofuBuffVendor
         for (uint32 r = 1; r <= MAX_RANK; ++r)
             rankText[r] = Trim(sConfigMgr->GetOption<std::string>("TofuBuffVendor.RankText" + std::to_string(r), "", false));
 
+        Rates rates;
+        rates.goldPerPoint = ReadRate("TofuBuffVendor.GoldPerPoint", 5.0f);
+        rates.honorPerGold = ReadRate("TofuBuffVendor.HonorPerGold", 10.0f);
+        rates.enchantMultiplier = ReadRate("TofuBuffVendor.EnchantMultiplier", 3.0f);
+
         std::lock_guard<std::mutex> guard(sLock);
         sPendingEnable = enable;
         sPending = std::move(slots);
         sPendingRankText = std::move(rankText);
+        sPendingRates = rates;
         sDirty = true;
     }
 
@@ -347,7 +460,7 @@ namespace TofuBuffVendor
     }
 
     // World thread only (OnUpdate).
-    void Apply(bool enable, std::vector<RawSlot> const& raw, std::vector<std::string> const& rankText, bool rebuild)
+    void Apply(bool enable, std::vector<RawSlot> const& raw, std::vector<std::string> const& rankText, Rates const& rates, bool rebuild)
     {
         for (uint32 n = 1; n <= MAX_SLOTS; ++n)
             ClearListKey(ListKey(n));
@@ -356,6 +469,8 @@ namespace TofuBuffVendor
         state->enable = enable;
         state->rankText = rankText;
         uint32 total = 0;
+        std::map<uint32, uint32> goldSet;              // item -> copper set in this apply
+        std::vector<ItemTemplate*> const& templates = *sObjectMgr->GetItemTemplateStoreFast();
 
         for (RawSlot const& rs : raw)
         {
@@ -383,8 +498,12 @@ namespace TofuBuffVendor
                     break;
                 }
 
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(id);
+                float mult = (ri.currency == 'g' || ri.currency == 'h') && IsPermanentEnchant(proto) ? rates.enchantMultiplier : 1.0f;
+                float gold = ri.points * rates.goldPerPoint * mult;
+
                 uint32 extendedCost = 0;
-                if (ri.honor)
+                if (ri.currency == 'x')
                 {
                     extendedCost = FindHonorCost(ri.honor);
                     if (!extendedCost)
@@ -393,6 +512,31 @@ namespace TofuBuffVendor
                             LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} ({}): item {}: no honor-only ItemExtendedCost costs exactly {} honor; skipped.", KEY_PREFIX, rs.number, rs.label, id, ri.honor);
                         continue;
                     }
+                }
+                else if (ri.currency == 'h')
+                {
+                    extendedCost = NearestHonorCost(gold * rates.honorPerGold).first;
+                    if (!extendedCost)
+                        continue;   // no honor-only entry at all: cannot happen with stock DBC data
+                }
+                else if (ri.currency == 'g')
+                {
+                    uint32 copper = RoundGold(gold);
+                    auto [it, added] = goldSet.emplace(id, copper);
+                    if (!added && it->second != copper)
+                    {
+                        if (!rebuild)
+                            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} ({}): item {} has another gold price in an earlier slot; the earlier one is kept.", KEY_PREFIX, rs.number, rs.label, id);
+                    }
+                    else if (copper < proto->SellPrice)
+                    {
+                        if (!rebuild)
+                            LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} ({}): item {} would cost {} copper, less than its sell price {}; skipped.", KEY_PREFIX, rs.number, rs.label, id, copper, proto->SellPrice);
+                        goldSet.erase(it);
+                        continue;
+                    }
+                    else if (id < templates.size() && templates[id])
+                        templates[id]->BuyPrice = copper;
                 }
 
                 sObjectMgr->AddVendorItem(key, id, 0, 0, extendedCost, false);
@@ -418,6 +562,7 @@ namespace TofuBuffVendor
         sLive = state;
         sApplied = raw;
         sAppliedRankText = rankText;
+        sAppliedRates = rates;
 
         if (rebuild)
             LOG_INFO("module", "mod-tofu-buff-vendor: vendor lists rebuilt after an npc_vendor reload ({} slot(s), {} item(s)).", uint32(state->slots.size()), total);
@@ -436,6 +581,7 @@ namespace TofuBuffVendor
         bool enable = false;
         std::vector<RawSlot> raw;
         std::vector<std::string> rankText;
+        Rates rates;
         std::shared_ptr<State const> live;
         {
             std::lock_guard<std::mutex> guard(sLock);
@@ -445,6 +591,7 @@ namespace TofuBuffVendor
                 enable = sPendingEnable;
                 raw = sPending;
                 rankText = sPendingRankText;
+                rates = sPendingRates;
                 sDirty = false;
             }
             else
@@ -455,13 +602,14 @@ namespace TofuBuffVendor
                     enable = live->enable;
                     raw = sApplied;
                     rankText = sAppliedRankText;
+                    rates = sAppliedRates;
                 }
             }
         }
 
         if (dirty)
         {
-            Apply(enable, raw, rankText, false);
+            Apply(enable, raw, rankText, rates, false);
             return;
         }
 
@@ -472,7 +620,7 @@ namespace TofuBuffVendor
         {
             if (!sObjectMgr->GetNpcVendorItemList(slot.listKey))
             {
-                Apply(enable, raw, rankText, true);
+                Apply(enable, raw, rankText, rates, true);
                 return;
             }
         }
