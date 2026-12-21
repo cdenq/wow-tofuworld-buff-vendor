@@ -503,7 +503,13 @@ namespace TofuBuffVendor
                 float gold = ri.points * rates.goldPerPoint * mult;
 
                 uint32 extendedCost = 0;
-                if (ri.currency == 'x')
+                if (ri.currency == 's' && !proto->BuyPrice)
+                {
+                    if (!rebuild)
+                        LOG_ERROR("module", "mod-tofu-buff-vendor: {}{} ({}): item {} has no price (database BuyPrice 0 and no g or h token); skipped.", KEY_PREFIX, rs.number, rs.label, id);
+                    continue;
+                }
+                else if (ri.currency == 'x')
                 {
                     extendedCost = FindHonorCost(ri.honor);
                     if (!extendedCost)
