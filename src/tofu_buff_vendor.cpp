@@ -2,10 +2,10 @@
  * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor)
  *
  * The level-19 bracket's three vendors, one script (ScriptName npc_tofu_buff_vendor): Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092.
- * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot20 each hold one vendor list, "Shelf|Menu label|tokens". The shelf picks the NPC that sells it: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria).
+ * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot28 each hold one vendor list, "Shelf|Menu label|tokens". The shelf picks the NPC that sells it: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria).
  * An NPC's greeting shows its lists in slot number order, then "Evaluate my path in the nineteen bracket." (TofuPathAdvisor of mod-racial-trait-swap, left out when that module is not built) and "What's the 19 twink bracket?". Clicking a list opens it in that NPC's own vendor window.
  * A token is "item", "item:honor", or "item:honor:rank". honor 0 (or none) sells the item for its item_template BuyPrice in gold; honor N sells it for N honor points through the stock honor-only ItemExtendedCost with exactly that amount (looked up in ItemExtendedCost.dbc; an amount with no such entry is logged and the item skipped). rank R (1 to 14) refuses the purchase unless the buyer knows vanilla PvP rank title R (CharTitles R for the Alliance, R + 14 for the Horde) or any higher rank title of either faction, since earned rank titles are kept.
- * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
+ * The lists exist only in memory: the module adds them to the core's vendor cache with ObjectMgr::AddVendorItem(..., persist = false) under list keys 900045 (Slot1) to 900064 (Slot20) and 900093 (Slot21) to 900100 (Slot28), so nothing is written to npc_vendor. Buying works because the core remembers which list the session opened (WorldSession::SetCurrentVendor in SendListInventory, read by Player::BuyItemFromVendorSlot); the rank gate runs in the PlayerScript hook OnPlayerBeforeBuyItemFromVendor, which cancels a refused purchase by setting the item to 0.
  * Threads: the conf is parsed in OnAfterConfigLoad (startup and .reload config), but the vendor cache is only changed in OnUpdate, which the world thread runs after every map thread has finished (World::Update), so no gossip handler reads the cache while it changes. Item templates and DBC stores are also loaded by then, which the startup config load is not.
  * .reload npc_vendor clears the whole vendor cache (ObjectMgr::LoadVendors); OnUpdate notices the missing lists within a second and builds them again.
  * TofuBuffVendor.RankText1 to RankText14 hold what each vanilla rank unlocks; with the (item, rank) pairs they are exposed to other modules through TofuBuffVendorRanks.h (the Forever Journal's PvP tab).
@@ -46,17 +46,35 @@
 
 namespace TofuBuffVendor
 {
-    constexpr uint32 MAX_SLOTS = 20;
-    constexpr uint32 LIST_KEY_FIRST = 900045;          // Slot1; SlotN uses LIST_KEY_FIRST + N - 1 (registered 900045 to 900064)
+    constexpr uint32 MAX_SLOTS = 28;
+    // The vendor list keys are two registered blocks, because 900065 to 900092 belong to other NPCs.
+    constexpr uint32 FIRST_BLOCK_SLOTS = 20;           // Slot1 to Slot20
+    constexpr uint32 LIST_KEY_FIRST = 900045;          // Slot1 (900045 to 900064)
+    constexpr uint32 LIST_KEY_SECOND = 900093;         // Slot21 (900093 to 900100)
     constexpr uint32 MAX_ITEMS_PER_SLOT = 150;         // MAX_VENDOR_ITEMS in Creature.h: the client's SMSG_LIST_INVENTORY limit
     constexpr uint32 CHECK_INTERVAL_MS = 1000;
     constexpr char const* KEY_PREFIX = "TofuBuffVendor.Slot";
     constexpr uint32 MAX_RANK = 14;                    // vanilla PvP ranks: CharTitles 1 to 14 (Alliance), 15 to 28 (Horde)
-    constexpr uint32 ACTION_BACK = 0;                  // gossip action: back to the greeting; slot actions are the slot numbers 1 to 20
+    constexpr uint32 ACTION_BACK = 0;                  // gossip action: back to the greeting; slot actions are the slot numbers 1 to 28
     constexpr uint32 ACTION_EVALUATE = 1000;           // gossip action: the level 19 path evaluation
     constexpr uint32 ACTION_BRACKET = 1001;            // gossip action: what the 19 twink bracket is, and how to pause experience
     constexpr uint8 BRACKET_MAX_LEVEL = 19;
     constexpr uint32 TEXT_BEYOND_BRACKET = 900096;     // npc_text of mod-racial-trait-swap: above level 19, talk to Swirl
+
+    // The vendor list key of a slot (1 to MAX_SLOTS).
+    constexpr uint32 ListKey(uint32 slot)
+    {
+        return slot <= FIRST_BLOCK_SLOTS ? LIST_KEY_FIRST + slot - 1 : LIST_KEY_SECOND + slot - FIRST_BLOCK_SLOTS - 1;
+    }
+
+    // Whether a vendor list key belongs to one of the slots.
+    constexpr bool IsListKey(uint32 key)
+    {
+        return (key >= ListKey(1) && key <= ListKey(FIRST_BLOCK_SLOTS)) || (key >= ListKey(FIRST_BLOCK_SLOTS + 1) && key <= ListKey(MAX_SLOTS));
+    }
+
+    static_assert(ListKey(20) == 900064 && ListKey(21) == 900093 && ListKey(28) == 900100, "slot list keys must match registry/ids.tsv");
+    static_assert(!IsListKey(900065) && !IsListKey(900092) && !IsListKey(900101), "slot list keys must not reach other NPCs");
 
     // One NPC: the conf shelf it sells and its pages (npc_text rows from the module SQL).
     struct Vendor
@@ -120,7 +138,7 @@ namespace TofuBuffVendor
         uint32 generation = 0;
         bool enable = false;
         std::vector<Slot> slots;                       // only slots with at least one valid item
-        std::map<std::pair<uint32, uint32>, uint32> ranks;   // (list key, item) -> rank needed (only gated items)
+        std::map<std::pair<uint32, uint32>, uint32> ranks;   // (list key, item) -> rank needed (0: no gate)
         std::vector<std::string> rankText;             // index 1 to 14: TofuBuffVendor.RankText<N>
     };
 
@@ -304,7 +322,7 @@ namespace TofuBuffVendor
     void Apply(bool enable, std::vector<RawSlot> const& raw, std::vector<std::string> const& rankText, bool rebuild)
     {
         for (uint32 n = 1; n <= MAX_SLOTS; ++n)
-            ClearListKey(LIST_KEY_FIRST + n - 1);
+            ClearListKey(ListKey(n));
 
         auto state = std::make_shared<State>();
         state->enable = enable;
@@ -313,7 +331,7 @@ namespace TofuBuffVendor
 
         for (RawSlot const& rs : raw)
         {
-            uint32 key = LIST_KEY_FIRST + rs.number - 1;
+            uint32 key = ListKey(rs.number);
             std::set<uint32> seen;
             uint32 count = 0;
 
@@ -350,8 +368,7 @@ namespace TofuBuffVendor
                 }
 
                 sObjectMgr->AddVendorItem(key, id, 0, 0, extendedCost, false);
-                if (ri.rank)
-                    state->ranks[{ key, id }] = ri.rank;
+                state->ranks[{ key, id }] = ri.rank;
                 ++count;
             }
 
@@ -499,7 +516,7 @@ namespace TofuBuffVendor
     void CheckPurchase(Player* player, ObjectGuid vendorGuid, uint32& item)
     {
         uint32 key = player->GetSession()->GetCurrentVendor();
-        if (key < LIST_KEY_FIRST || key >= LIST_KEY_FIRST + MAX_SLOTS)
+        if (!IsListKey(key))
             return;
 
         auto state = GetLive();
@@ -507,7 +524,7 @@ namespace TofuBuffVendor
             return;
 
         auto it = state->ranks.find({ key, item });
-        if (it == state->ranks.end() || HasRank(player, it->second))
+        if (it == state->ranks.end() || !it->second || HasRank(player, it->second))
             return;
 
         Creature* vendor = player->GetMap()->GetCreature(vendorGuid);

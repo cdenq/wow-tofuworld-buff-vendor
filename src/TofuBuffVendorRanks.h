@@ -19,7 +19,7 @@ namespace TofuBuffVendor
     // The conf's TofuBuffVendor.RankText<rank> (what vanilla rank 1 to 14 unlocks at the three vendors); empty for none or a rank outside 1 to 14.
     std::string RankUnlockText(uint8 rank);
 
-    // Every item the three vendors sell with a rank gate, and the lowest rank that buys it, sorted by item ID.
+    // Every item the three vendors sell and the lowest rank that buys it (0: no rank needed), sorted by item ID.
     std::vector<std::pair<uint32, uint8>> ItemRanks();
 }
 
