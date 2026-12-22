@@ -51,13 +51,13 @@ TofuBuffVendor.RankText2 = "Engineering Consumables and Bracers scrolls"
 TofuBuffVendor.RankText3 = "Potions and Cloak scrolls"
 TofuBuffVendor.RankText4 = "Guardian Elixirs, Battle Elixirs, and Gloves scrolls"
 TofuBuffVendor.RankText5 = "Well Fed (gold) and Pants & Boots scrolls"
-TofuBuffVendor.RankText6 = "Runes (gold), Pocket Amplify Magic, Pocket Dampen Magic, and Shield & Ranged scrolls"
+TofuBuffVendor.RankText6 = "Runes (gold), Rune of Arcane Amplification, Rune of Arcane Dampening, and Shield & Ranged scrolls"
 TofuBuffVendor.RankText7 = "Well Fed (honor), Chest scrolls, and Chest (Inferno Robe) scrolls"
 TofuBuffVendor.RankText8 = "Runes (honor), 2H Weapon scrolls, and 1H Weapon scrolls"
-TofuBuffVendor.RankText9 = "Pocket Raid Party"
+TofuBuffVendor.RankText9 = "Reliquary of Kindred Blessings"
 TofuBuffVendor.RankText10 = "World Goods (gold)"
 TofuBuffVendor.RankText11 = "Stacking Buffs"
-TofuBuffVendor.RankText12 = "Perfumes and Pocket Fear Ward"
+TofuBuffVendor.RankText12 = "Perfumes and Ironforge Ward Candle"
 TofuBuffVendor.RankText13 = "Lovely Cards"
 TofuBuffVendor.RankText14 = "World Goods (honor)"
 
@@ -97,7 +97,7 @@ TofuBuffVendor.Slot6 = "Buffs|Lovely Cards|900194:h10:13 900195:h8:13 900196:h4:
 TofuBuffVendor.Slot7 = "Buffs|Weapon Enhancements|900168:g8:1 900169:g8:1 900170:g5.6:1"
 
 #    TofuBuffVendor.Slot8
-#        Description: Class Buffs: Pocket Raid Party, Pocket Amplify Magic, Pocket Dampen Magic, Pocket Fear Ward.
+#        Description: Class Buffs: Reliquary of Kindred Blessings, Rune of Arcane Amplification, Rune of Arcane Dampening, Ironforge Ward Candle.
 
 TofuBuffVendor.Slot8 = "Buffs|Class Buffs|900226:g90:9 900227:g3:6 900228:g10:6 900229:g15:12"
 
