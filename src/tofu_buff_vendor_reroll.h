@@ -1,0 +1,47 @@
+/*
+ * wow-tofuworld-buff-vendor: what tofu_buff_vendor.cpp (menus, conf) and tofu_buff_vendor_reroll.cpp (Gorrin Holdfast's suffix reroll) share.
+ */
+
+#ifndef TOFU_BUFF_VENDOR_REROLL_H
+#define TOFU_BUFF_VENDOR_REROLL_H
+
+#include "Define.h"
+#include <string>
+
+class Creature;
+class Player;
+
+namespace TofuBuffVendor
+{
+    // Sends one npc_text row to the client, with token replaced by value (tofu_buff_vendor.cpp).
+    void PushText(Player* player, uint32 textId, std::string const& value = "", char const* token = "{rank}");
+
+    namespace Reroll
+    {
+        // The conf keys TofuBuffVendor.Reroll.*. Price = the item's vendor sell price x (multiplier + step x rerolls already done on that item).
+        struct Settings
+        {
+            bool enable = false;
+            uint32 multiplier = 300;
+            uint32 step = 50;
+        };
+
+        // Drops the counts of items that no longer exist and loads the rest. Called before anything can create an item, because item GUIDs are reused after a restart.
+        void LoadCounts();
+
+        // Loads the stock roll chances (item_enchantment_template).
+        void LoadPools();
+
+        // Whether a gossip sender belongs to the reroll pages, and the conf generation it carries.
+        bool IsSender(uint32 sender);
+        bool IsCurrent(uint32 sender, uint32 generation);
+
+        // The list of the player's items that can be rerolled.
+        void ShowItems(Player* player, Creature* creature, uint32 generation, Settings const& settings, uint32 page = 0);
+
+        // A click on one of the reroll pages.
+        void HandleSelect(Player* player, Creature* creature, uint32 generation, Settings const& settings, uint32 sender, uint32 action);
+    }
+}
+
+#endif

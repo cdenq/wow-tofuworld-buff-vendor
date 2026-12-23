@@ -1,9 +1,9 @@
 /*
  * wow-tofuworld-buff-vendor (deployed as mod-tofu-buff-vendor)
  *
- * The level-19 bracket's three vendors and its guide, one script (ScriptName npc_tofu_buff_vendor): Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, Pyria Dawnduel <Twink Enhancements> 900092, and Gorrin Holdfast <Twink Info> 900101, who sells nothing.
+ * The level-19 bracket's three vendors and its guide, one script (ScriptName npc_tofu_buff_vendor): Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, Pyria Dawnduel <Twink Enhancements> 900092, and Gorrin Holdfast <Twink Services> 900101, who sells no items.
  * The conf keys TofuBuffVendor.Slot1 to TofuBuffVendor.Slot28 each hold one vendor list, "Shelf|Menu label|tokens". The shelf picks the NPC that sells it: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria).
- * A vendor's greeting shows its lists in slot number order; clicking one opens it in that NPC's own vendor window. Gorrin's greeting shows "Evaluate my path in the 19 bracket." (TofuPathAdvisor of mod-racial-trait-swap, left out when that module is not built) and "What's the 19 twink bracket?".
+ * A vendor's greeting shows its lists in slot number order; clicking one opens it in that NPC's own vendor window. Gorrin's greeting shows "Evaluate my path in the 19 bracket." (TofuPathAdvisor of mod-racial-trait-swap, left out when that module is not built), "What's the 19 twink bracket?", "What's the best hunter pet here?", and "Can you rework the suffix on my gear?" (TofuBuffVendor.Reroll.Enable; tofu_buff_vendor_reroll.cpp).
  * Every page's npc_text is sent to the client (SMSG_NPC_TEXT_UPDATE) right before its menu, which overwrites the client's cached copy, so a text edit shows without anyone deleting Cache.
  * A token is "item", "item:price", or "item:price:rank". The price is a score in points of the item's effect (Chris, 2026-12-21): "g<points>" sells for gold, "h<points>" for honor; "0" or none keeps the item_template BuyPrice in gold; plain digits N sell for exactly N honor.
  * Gold: points x TofuBuffVendor.GoldPerPoint (x TofuBuffVendor.EnchantMultiplier when the item's use spell enchants an item permanently), at least 5g, whole gold below 20g and multiples of 5g from 20g; written into the item's in-memory ItemTemplate::BuyPrice (ObjectMgr::GetItemTemplateStoreFast), which the vendor list, the purchase, and the item query all read, so the database BuyPrice of these items is never used.
@@ -33,6 +33,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TofuBuffVendorRanks.h"
+#include "tofu_buff_vendor_reroll.h"
 #include "WorldPacket.h"
 #include "PlayerScript.h"
 #include "WorldScript.h"
@@ -70,6 +71,7 @@ namespace TofuBuffVendor
     constexpr uint32 ACTION_EVALUATE = 1000;           // gossip action: the level 19 path evaluation
     constexpr uint32 ACTION_BRACKET = 1001;            // gossip action: what the 19 twink bracket is, and how to pause experience
     constexpr uint32 ACTION_PETS = 1002;               // gossip action: the list of hunter pets
+    constexpr uint32 ACTION_REROLL = 1003;             // gossip action: the items whose suffix can be rerolled
     constexpr uint32 ACTION_PET_FIRST = 1100;          // gossip action: page of PET_PAGES[action - ACTION_PET_FIRST]
     constexpr uint8 BRACKET_MAX_LEVEL = 19;
     constexpr uint32 TEXT_BEYOND_BRACKET = 900096;     // npc_text of mod-racial-trait-swap: above level 19, talk to Swirl
@@ -100,14 +102,15 @@ namespace TofuBuffVendor
         uint32 evaluationText;
         uint32 bracketText;
         uint32 petsText;
+        bool reroll;                                   // offers the suffix reroll (when its conf switch is on)
     };
 
     constexpr Vendor VENDORS[] =
     {
-        { 900044, "Buffs", 900067, 900226, 900227, 0, 0, 0 }, // Perrin Gravecamp
-        { 900091, "Consumables", 900207, 900228, 900229, 0, 0, 0 }, // Victor Flagg
-        { 900092, "Enhancements", 900210, 900230, 900231, 0, 0, 0 }, // Pyria Dawnduel
-        { 900101, "", 900213, 0, 0, 900214, 900215, 900216 }, // Gorrin Holdfast <Twink Info>: no shelf, the evaluation, the bracket page, and the hunter pets
+        { 900044, "Buffs", 900067, 900226, 900227, 0, 0, 0, false }, // Perrin Gravecamp
+        { 900091, "Consumables", 900207, 900228, 900229, 0, 0, 0, false }, // Victor Flagg
+        { 900092, "Enhancements", 900210, 900230, 900231, 0, 0, 0, false }, // Pyria Dawnduel
+        { 900101, "", 900213, 0, 0, 900214, 900215, 900216, true }, // Gorrin Holdfast <Twink Services>: no shelf, the evaluation, the bracket page, the hunter pets, and the suffix reroll
     };
 
     // One hunter pet family: its option in the pet list and its page (npc_text from the module SQL).
@@ -160,6 +163,7 @@ namespace TofuBuffVendor
         float goldPerPoint = 5.0f;
         float honorPerGold = 10.0f;
         float enchantMultiplier = 3.0f;
+        Reroll::Settings reroll;
     };
 
     // One slot as written in the conf, before item validation.
@@ -189,6 +193,7 @@ namespace TofuBuffVendor
         bool enable = false;
         std::vector<Slot> slots;                       // only slots with at least one valid item
         std::map<std::pair<uint32, uint32>, uint32> ranks;   // (list key, item) -> rank needed (0: no gate)
+        Reroll::Settings reroll;
         std::vector<std::string> rankText;             // index 1 to 14: TofuBuffVendor.RankText<N>
     };
 
@@ -419,6 +424,16 @@ namespace TofuBuffVendor
         return def;
     }
 
+    // A whole conf number from min up, or its default with a log line.
+    uint32 ReadWhole(char const* key, uint32 def, int32 min)
+    {
+        int32 v = sConfigMgr->GetOption<int32>(key, int32(def), false);
+        if (v >= min)
+            return uint32(v);
+        LOG_ERROR("module", "mod-tofu-buff-vendor: {} must be at least {}; using {}.", key, min, def);
+        return def;
+    }
+
     void ReadConf()
     {
         std::vector<RawSlot> slots;
@@ -440,6 +455,9 @@ namespace TofuBuffVendor
         rates.goldPerPoint = ReadRate("TofuBuffVendor.GoldPerPoint", 5.0f);
         rates.honorPerGold = ReadRate("TofuBuffVendor.HonorPerGold", 10.0f);
         rates.enchantMultiplier = ReadRate("TofuBuffVendor.EnchantMultiplier", 3.0f);
+        rates.reroll.enable = sConfigMgr->GetOption<bool>("TofuBuffVendor.Reroll.Enable", false, false);
+        rates.reroll.multiplier = ReadWhole("TofuBuffVendor.Reroll.PriceMultiplier", 300, 1);
+        rates.reroll.step = ReadWhole("TofuBuffVendor.Reroll.PriceStep", 50, 0);
 
         std::lock_guard<std::mutex> guard(sLock);
         sPendingEnable = enable;
@@ -474,6 +492,7 @@ namespace TofuBuffVendor
         auto state = std::make_shared<State>();
         state->enable = enable;
         state->rankText = rankText;
+        state->reroll = rates.reroll;
         uint32 total = 0;
         std::map<uint32, uint32> goldSet;              // item -> copper set in this apply
         std::vector<ItemTemplate*> const& templates = *sObjectMgr->GetItemTemplateStoreFast();
@@ -680,18 +699,17 @@ namespace TofuBuffVendor
         return Trim(text);
     }
 
-    // Sends one npc_text row to the client, as WorldSession::HandleNpcTextQueryOpcode does for a row with no BroadcastText or locale rows (these have neither), so the client's cached copy is replaced. "{rank}" becomes rankName.
-    void PushText(Player* player, uint32 textId, std::string const& rankName = "")
+    // Sends one npc_text row to the client, as WorldSession::HandleNpcTextQueryOpcode does for a row with no BroadcastText or locale rows (these have neither), so the client's cached copy is replaced. token becomes value.
+    void PushText(Player* player, uint32 textId, std::string const& value, char const* token)
     {
         GossipText const* gossip = sObjectMgr->GetGossipText(textId);
         if (!gossip)
             return;
 
-        auto fill = [&rankName](std::string text)
+        auto fill = [&value, token](std::string text)
         {
-            constexpr char const* TOKEN = "{rank}";
-            for (std::size_t pos = text.find(TOKEN); pos != std::string::npos; pos = text.find(TOKEN, pos + rankName.size()))
-                text.replace(pos, std::char_traits<char>::length(TOKEN), rankName);
+            for (std::size_t pos = text.find(token); pos != std::string::npos; pos = text.find(token, pos + value.size()))
+                text.replace(pos, std::char_traits<char>::length(token), value);
             return text;
         };
 
@@ -721,7 +739,7 @@ namespace TofuBuffVendor
         return text && sObjectMgr->GetGossipText(text) ? text : vendor.greetingText;
     }
 
-    // The greeting: the NPC's lists the player has unlocked in slot number order, then the evaluation, the bracket page, and the hunter pets when the NPC offers them.
+    // The greeting: the NPC's lists the player has unlocked in slot number order, then the evaluation, the bracket page, the hunter pets, and the suffix reroll when the NPC offers them.
     void SendMainMenu(Player* player, Creature* creature, State const& state, Vendor const& vendor)
     {
         ClearGossipMenuFor(player);
@@ -744,6 +762,8 @@ namespace TofuBuffVendor
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the 19 twink bracket?", state.generation, ACTION_BRACKET);
         if (vendor.petsText)
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "What's the best hunter pet here?", state.generation, ACTION_PETS);
+        if (vendor.reroll && state.reroll.enable)
+            AddGossipItemFor(player, GOSSIP_ICON_MONEY_BAG, "Can you rework the suffix on my gear?", state.generation, ACTION_REROLL);
 
         uint32 greeting = GreetingFor(player, vendor);
         PushText(player, greeting, RankTitleName(player, std::max<uint32>(rank, 1)));
@@ -930,6 +950,15 @@ public:
             return TofuPathAdvisor::HandleSelect(player, creature, action, VoiceOf(*vendor));
 #endif
 
+        if (Reroll::IsSender(sender))
+        {
+            if (vendor->reroll && state->reroll.enable && Reroll::IsCurrent(sender, state->generation))
+                Reroll::HandleSelect(player, creature, state->generation, state->reroll, sender, action);
+            else
+                SendMainMenu(player, creature, *state, *vendor);
+            return true;
+        }
+
         // A menu opened before a .reload config carries the old generation; show the current menu instead.
         if (sender != state->generation || action == ACTION_BACK)
         {
@@ -946,6 +975,12 @@ public:
         if (action == ACTION_PETS && vendor->petsText)
         {
             SendPetMenu(player, creature, *state, vendor->petsText);
+            return true;
+        }
+
+        if (action == ACTION_REROLL && vendor->reroll && state->reroll.enable)
+        {
+            Reroll::ShowItems(player, creature, state->generation, state->reroll);
             return true;
         }
 
@@ -997,11 +1032,21 @@ public:
 class TofuBuffVendor_World : public WorldScript
 {
 public:
-    TofuBuffVendor_World() : WorldScript("TofuBuffVendor_World", { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_UPDATE }) { }
+    TofuBuffVendor_World() : WorldScript("TofuBuffVendor_World", { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_LOAD_CUSTOM_DATABASE_TABLE, WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_UPDATE }) { }
 
     void OnAfterConfigLoad(bool /*reload*/) override
     {
         TofuBuffVendor::ReadConf();
+    }
+
+    void OnLoadCustomDatabaseTable() override
+    {
+        TofuBuffVendor::Reroll::LoadCounts();
+    }
+
+    void OnStartup() override
+    {
+        TofuBuffVendor::Reroll::LoadPools();
     }
 
     void OnUpdate(uint32 diff) override

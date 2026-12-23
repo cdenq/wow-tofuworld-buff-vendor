@@ -3,7 +3,7 @@
 ###################################################################################################
 # wow-tofuworld-buff-vendor (mod-tofu-buff-vendor)
 #
-# Three vendors: Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092. Gorrin Holdfast <Twink Info> 900101 uses the same switch but sells nothing. Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
+# Three vendors: Perrin Gravecamp <Twink Buffs> 900044, Victor Flagg <Twink Consumables> 900091, and Pyria Dawnduel <Twink Enhancements> 900092. Gorrin Holdfast <Twink Services> 900101 uses the same switch; he sells no items and rerolls item suffixes for gold (TofuBuffVendor.Reroll.*). Every key here is read at startup and again on .reload config (in-game chat or the worldserver console); the vendor lists change within a second, with no rebuild or restart.
 #
 # Slots: TofuBuffVendor.Slot1 to TofuBuffVendor.Slot28. Each value is "Shelf|Menu label|tokens". The shelf picks the NPC whose greeting lists the slot, in slot number order: Buffs (Perrin), Consumables (Victor), or Enhancements (Pyria). Any other shelf is logged and the slot ignored. A slot with no valid items is not shown, so empty slots can stay in the file. A slot holds at most 150 items.
 # Tokens are separated by spaces or commas and show in the vendor window in the order written. A token is "item", "item:price", or "item:price:rank" (Chris, 2026-12-21):
@@ -42,6 +42,24 @@ TofuBuffVendor.HonorPerGold = 10
 #        Default:     3
 
 TofuBuffVendor.EnchantMultiplier = 3
+
+#    TofuBuffVendor.Reroll.Enable
+#        Description: Gorrin Holdfast's "Can you rework the suffix on my gear?": rerolls the random suffix of a weapon or armor piece in the bags for gold, for characters of any level, and makes the item soulbound. Needs TofuBuffVendor.Enable = 1.
+#        Default:     0
+
+TofuBuffVendor.Reroll.Enable = 0
+
+#    TofuBuffVendor.Reroll.PriceMultiplier
+#        Description: Price of an item's first reroll, as a multiple of what a vendor pays for the item (item_template SellPrice). Whole number, at least 1.
+#        Default:     300
+
+TofuBuffVendor.Reroll.PriceMultiplier = 300
+
+#    TofuBuffVendor.Reroll.PriceStep
+#        Description: Added to the multiple for each reroll already done on that item (300, 350, 400, ...). Whole number; 0 keeps the price flat.
+#        Default:     50
+
+TofuBuffVendor.Reroll.PriceStep = 50
 
 #    TofuBuffVendor.RankText1 to TofuBuffVendor.RankText14
 #        Description: What each vanilla PvP rank unlocks at the three vendors, in a few words, shown by the Forever Journal's rank ladder (read through TofuBuffVendorRanks.h). Keep it in step with the rank tokens of the slots below. At most 120 characters. Empty: nothing.
