@@ -614,6 +614,8 @@ namespace TofuBuffVendor
             return;
         sTimer = 0;
 
+        Reroll::CheckDailyReset();
+
         bool dirty;
         bool enable = false;
         std::vector<RawSlot> raw;
@@ -1047,6 +1049,7 @@ public:
     void OnStartup() override
     {
         TofuBuffVendor::Reroll::LoadPools();
+        TofuBuffVendor::Reroll::WatchDailyReset();
     }
 
     void OnUpdate(uint32 diff) override

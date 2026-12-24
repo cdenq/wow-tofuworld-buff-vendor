@@ -1,5 +1,5 @@
--- wow-tofuworld-buff-vendor: how often each item's random suffix was rerolled at Gorrin Holdfast. Hand-written (not generated).
--- Changes: creates acore_characters.tofu_item_reroll if missing. One row per rerolled item; the module drops the rows of deleted items at startup. No stock tables change.
+-- wow-tofuworld-buff-vendor: how often each item's random suffix was rerolled at Gorrin Holdfast since the last daily quest reset. Hand-written (not generated).
+-- Changes: creates acore_characters.tofu_item_reroll if missing. One row per rerolled item; the module empties the table at the daily quest reset and drops the rows of deleted items at startup. No stock tables change.
 -- Schema: acore_characters. Applied by the worldserver updater as a module file (state MODULE). Re-runnable: CREATE TABLE IF NOT EXISTS, no data.
 -- Needs: a worldserver restart (the module loads the table at startup).
 -- Check: SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'acore_characters' AND table_name = 'tofu_item_reroll'; -- expected 2

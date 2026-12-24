@@ -18,7 +18,7 @@ namespace TofuBuffVendor
 
     namespace Reroll
     {
-        // The conf keys TofuBuffVendor.Reroll.*. Price = the item's vendor sell price x (multiplier + step x rerolls already done on that item).
+        // The conf keys TofuBuffVendor.Reroll.*. Price = the item's vendor sell price x (multiplier + step x rerolls done on that item since the last daily quest reset).
         struct Settings
         {
             bool enable = false;
@@ -31,6 +31,12 @@ namespace TofuBuffVendor
 
         // Loads the stock roll chances (item_enchantment_template).
         void LoadPools();
+
+        // Remembers the next daily quest reset. Called at startup, before the first world update, so a reset that was due while the server was down is seen too.
+        void WatchDailyReset();
+
+        // World thread: clears every count once the core has reset the daily quests, so prices start again at the first step.
+        void CheckDailyReset();
 
         // Whether a gossip sender belongs to the reroll pages, and the conf generation it carries.
         bool IsSender(uint32 sender);

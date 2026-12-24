@@ -56,7 +56,7 @@ TofuBuffVendor.Reroll.Enable = 0
 TofuBuffVendor.Reroll.PriceMultiplier = 300
 
 #    TofuBuffVendor.Reroll.PriceStep
-#        Description: Added to the multiple for each reroll already done on that item (300, 350, 400, ...). Whole number; 0 keeps the price flat.
+#        Description: Added to the multiple for each reroll already done on that item since the last daily quest reset (300, 350, 400, ...); the daily reset puts every item back to the first step. Whole number; 0 keeps the price flat.
 #        Default:     50
 
 TofuBuffVendor.Reroll.PriceStep = 50
