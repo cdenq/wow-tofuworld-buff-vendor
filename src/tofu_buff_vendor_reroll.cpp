@@ -2,12 +2,12 @@
  * wow-tofuworld-buff-vendor: Gorrin Holdfast <Twink Services> rerolls the random suffix of an item for gold (Chris, 2026-12-23).
  *
  * Any character of any level, any weapon or armor in the bags (not equipped) that has a random suffix ("of the Monkey") and a vendor sell price.
- * Price: sell price x (TofuBuffVendor.Reroll.PriceMultiplier + TofuBuffVendor.Reroll.PriceStep x rerolls done on that item today): x300, x350, x400, and so on.
+ * Price: sell price x (TofuBuffVendor.Reroll.PriceMultiplier + TofuBuffVendor.Reroll.PriceStep x rerolls the character has done today, on any item): x300, x350, x400, and so on.
  * The counts are cleared when the core resets the daily quests (World::ResetDailyQuests, 6:00 server time; it has no script hook, so CheckDailyReset watches World::GetNextDailyQuestsResetTime). Suffix and binding stay.
  * The roll uses the item's stock chances (item_enchantment_template, read as GetItemEnchantMod reads it), leaving out the roll the item has now, so a reroll always changes it.
  * The first reroll makes the item soulbound. Enchants and gems are kept: a random suffix lives in ITEM_FIELD_RANDOM_PROPERTIES_ID and enchantment slots 7 to 11 (Item::SetItemRandomProperties), all public update fields, so the client gets the change at once.
  * Only items in the bags: an equipped item's suffix stats are applied to the player, and changing them there would leave the old stats behind.
- * The count per item is in acore_characters.tofu_item_reroll and in memory, written in the same transaction as the item and the gold.
+ * The count per character is in acore_characters.tofu_character_reroll and in memory, written in the same transaction as the item and the gold.
  * Threads: gossip runs on map threads, so the counts are behind a mutex. The pools are written once at startup and only read after that.
  *
  * Gossip encoding: action = the item's GUID counter; sender = REROLL_FLAG | operation (3 bits) | page (5 bits) | conf generation (22 bits).
@@ -68,7 +68,7 @@ namespace TofuBuffVendor::Reroll
 
     std::unordered_map<uint32, std::vector<Roll>> sPools;   // item_enchantment_template entry -> rolls
     std::mutex sCountLock;
-    std::unordered_map<uint32, uint32> sCounts;             // item GUID counter -> rerolls since the last daily reset
+    std::unordered_map<uint32, uint32> sCounts;             // character GUID counter -> rerolls since the last daily reset
     Seconds sNextReset = 0s;                                // World::GetNextDailyQuestsResetTime as last seen; world thread only
 
     uint32 Sender(Operation op, uint32 page, uint32 generation)
@@ -88,11 +88,11 @@ namespace TofuBuffVendor::Reroll
 
     void LoadCounts()
     {
-        CharacterDatabase.DirectExecute("DELETE r FROM `tofu_item_reroll` r LEFT JOIN `item_instance` i ON i.`guid` = r.`item_guid` WHERE i.`guid` IS NULL");
+        CharacterDatabase.DirectExecute("DELETE r FROM `tofu_character_reroll` r LEFT JOIN `characters` c ON c.`guid` = r.`guid` WHERE c.`guid` IS NULL");
 
         std::lock_guard<std::mutex> guard(sCountLock);
         sCounts.clear();
-        if (QueryResult result = CharacterDatabase.Query("SELECT `item_guid`, `rerolls` FROM `tofu_item_reroll`"))
+        if (QueryResult result = CharacterDatabase.Query("SELECT `guid`, `rerolls` FROM `tofu_character_reroll`"))
         {
             do
             {
@@ -100,7 +100,7 @@ namespace TofuBuffVendor::Reroll
                 sCounts[fields[0].Get<uint32>()] = fields[1].Get<uint32>();
             } while (result->NextRow());
         }
-        LOG_INFO("module", "mod-tofu-buff-vendor: loaded the reroll counts of {} item(s).", uint32(sCounts.size()));
+        LOG_INFO("module", "mod-tofu-buff-vendor: loaded the reroll counts of {} character(s).", uint32(sCounts.size()));
     }
 
     void LoadPools()
@@ -147,14 +147,23 @@ namespace TofuBuffVendor::Reroll
             cleared = sCounts.size();
             sCounts.clear();
         }
-        CharacterDatabase.Execute("DELETE FROM `tofu_item_reroll`");
-        LOG_INFO("module", "mod-tofu-buff-vendor: daily reset, cleared the reroll counts of {} item(s).", uint32(cleared));
+        CharacterDatabase.Execute("DELETE FROM `tofu_character_reroll`");
+        LOG_INFO("module", "mod-tofu-buff-vendor: daily reset, cleared the reroll counts of {} character(s).", uint32(cleared));
     }
 
-    uint32 CountOf(Item const* item)
+    void Forget(CharacterDatabaseTransaction trans, uint32 guid)
+    {
+        {
+            std::lock_guard<std::mutex> guard(sCountLock);
+            sCounts.erase(guid);
+        }
+        trans->Append("DELETE FROM `tofu_character_reroll` WHERE `guid` = {}", guid);
+    }
+
+    uint32 CountOf(Player const* player)
     {
         std::lock_guard<std::mutex> guard(sCountLock);
-        auto it = sCounts.find(item->GetGUID().GetCounter());
+        auto it = sCounts.find(player->GetGUID().GetCounter());
         return it == sCounts.end() ? 0 : it->second;
     }
 
@@ -235,9 +244,9 @@ namespace TofuBuffVendor::Reroll
         return price <= uint64(MAX_MONEY_AMOUNT) ? uint32(price) : 0;
     }
 
-    uint32 PriceOf(Item const* item, Settings const& settings)
+    uint32 PriceOf(Player const* player, Item const* item, Settings const& settings)
     {
-        return PriceAt(item, settings, CountOf(item));
+        return PriceAt(item, settings, CountOf(player));
     }
 
     std::string Money(uint32 copper)
@@ -350,11 +359,11 @@ namespace TofuBuffVendor::Reroll
     {
         LocaleConstant locale = player->GetSession()->GetSessionDbcLocale();
         uint32 guid = item->GetGUID().GetCounter();
-        uint32 price = PriceOf(item, settings);
-        uint32 count = CountOf(item);
+        uint32 price = PriceOf(player, item, settings);
+        uint32 count = CountOf(player);
 
         std::string stats = SuffixStats(item->GetItemRandomPropertyId(), item->GetItemSuffixFactor(), locale);
-        std::string body = FullName(item, locale) + "$B" + (stats.empty() ? "" : stats + "$B") + "$BRerolls today: " + std::to_string(count) + "$BPrice now: " + (price ? Money(price) : "more gold than anyone can carry");
+        std::string body = FullName(item, locale) + "$B" + (stats.empty() ? "" : stats + "$B") + "$BYour rerolls today: " + std::to_string(count) + "$BPrice now: " + (price ? Money(price) : "more gold than anyone can carry");
         if (count && settings.step)
             if (uint32 first = PriceAt(item, settings, 0))
                 body += "$BBack to " + Money(first) + " in " + TimeToReset() + ".";
@@ -412,7 +421,7 @@ namespace TofuBuffVendor::Reroll
     // Takes the gold and changes the suffix. False when nothing was done.
     bool DoReroll(Player* player, Item* item, Settings const& settings)
     {
-        uint32 price = PriceOf(item, settings);
+        uint32 price = PriceOf(player, item, settings);
         if (!price)
             return false;
 
@@ -454,7 +463,7 @@ namespace TofuBuffVendor::Reroll
         item->SetBinding(true);
         item->SetState(ITEM_CHANGED, player);
 
-        uint32 guid = item->GetGUID().GetCounter();
+        uint32 guid = player->GetGUID().GetCounter();
         uint32 count;
         {
             std::lock_guard<std::mutex> guard(sCountLock);
@@ -463,7 +472,7 @@ namespace TofuBuffVendor::Reroll
 
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         player->SaveInventoryAndGoldToDB(trans);
-        trans->Append("REPLACE INTO `tofu_item_reroll` (`item_guid`, `rerolls`) VALUES ({}, {})", guid, count);
+        trans->Append("REPLACE INTO `tofu_character_reroll` (`guid`, `rerolls`) VALUES ({}, {})", guid, count);
         CharacterDatabase.CommitTransaction(trans);
 
         LocaleConstant locale = player->GetSession()->GetSessionDbcLocale();

@@ -1061,7 +1061,12 @@ public:
 class TofuBuffVendor_Player : public PlayerScript
 {
 public:
-    TofuBuffVendor_Player() : PlayerScript("TofuBuffVendor_Player", { PLAYERHOOK_ON_BEFORE_BUY_ITEM_FROM_VENDOR }) { }
+    TofuBuffVendor_Player() : PlayerScript("TofuBuffVendor_Player", { PLAYERHOOK_ON_BEFORE_BUY_ITEM_FROM_VENDOR, PLAYERHOOK_ON_DELETE_FROM_DB }) { }
+
+    void OnPlayerDeleteFromDB(CharacterDatabaseTransaction trans, uint32 guid) override
+    {
+        TofuBuffVendor::Reroll::Forget(trans, guid);
+    }
 
     void OnPlayerBeforeBuyItemFromVendor(Player* player, ObjectGuid vendorguid, uint32 /*vendorslot*/, uint32& item, uint8 /*count*/, uint8 /*bag*/, uint8 /*slot*/) override
     {

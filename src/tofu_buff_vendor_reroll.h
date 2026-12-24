@@ -5,6 +5,7 @@
 #ifndef TOFU_BUFF_VENDOR_REROLL_H
 #define TOFU_BUFF_VENDOR_REROLL_H
 
+#include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include <string>
 
@@ -18,7 +19,7 @@ namespace TofuBuffVendor
 
     namespace Reroll
     {
-        // The conf keys TofuBuffVendor.Reroll.*. Price = the item's vendor sell price x (multiplier + step x rerolls done on that item since the last daily quest reset).
+        // The conf keys TofuBuffVendor.Reroll.*. Price = the item's vendor sell price x (multiplier + step x rerolls the character has done, on any item, since the last daily quest reset).
         struct Settings
         {
             bool enable = false;
@@ -26,8 +27,11 @@ namespace TofuBuffVendor
             uint32 step = 50;
         };
 
-        // Drops the counts of items that no longer exist and loads the rest. Called before anything can create an item, because item GUIDs are reused after a restart.
+        // Loads the rerolls each character has done today.
         void LoadCounts();
+
+        // A character was deleted: its row goes in the core's delete transaction, because character GUIDs are reused.
+        void Forget(CharacterDatabaseTransaction trans, uint32 guid);
 
         // Loads the stock roll chances (item_enchantment_template).
         void LoadPools();
