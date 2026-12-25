@@ -14,6 +14,7 @@
  */
 
 #include "tofu_buff_vendor_reroll.h"
+#include "TofuBuffVendorRanks.h"
 
 #include "Bag.h"
 #include "Chat.h"
@@ -504,4 +505,11 @@ namespace TofuBuffVendor::Reroll
             DoReroll(player, item, settings);
         ShowItem(player, creature, generation, settings, item);
     }
+}
+
+uint32 TofuBuffVendor::RerollsToday(uint32 guid)
+{
+    std::lock_guard<std::mutex> guard(Reroll::sCountLock);
+    auto it = Reroll::sCounts.find(guid);
+    return it == Reroll::sCounts.end() ? 0 : it->second;
 }
